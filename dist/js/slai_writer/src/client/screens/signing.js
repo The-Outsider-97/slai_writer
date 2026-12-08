@@ -95,7 +95,7 @@ export async function verifyScreen(app, route) {
         if (v.status === "modified_draft" && snap)
             stage.appendChild(notice(`Modified since signed revision ${snap.revisionNumber}. Revision ${v.revision.number} is unsigned. A valid signature covers revision ${snap.revisionNumber}; it does not sign the current draft.`, "warn"));
         else if (v.status === "unsigned")
-            stage.appendChild(notice("This document and its saved versions carry no signature. Verification stays available without a paid plan.", "info"));
+            stage.appendChild(notice(`This document and its saved versions carry no signature.${app.tiers ? " Verification stays available without a paid plan." : ""}`, "info"));
         else if (v.status === "problem")
             stage.appendChild(notice("A signature on this document does not verify. See the table for which part failed. Tampering is invalid; missing evidence is indeterminate.", "danger"));
         else

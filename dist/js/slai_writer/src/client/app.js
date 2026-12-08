@@ -110,6 +110,8 @@ export class App {
     get account() { return this.boot?.account ?? null; }
     get prefs() { return this.boot.prefs; }
     get plan() { return this.boot.plan; }
+    /** False when plans.yaml says `enforcement: off`: there is no payment tier, so no screen mentions plans or prices. */
+    get tiers() { return this.boot.plans.enforcement !== "off"; }
     continueAsGuest() { this.guest = true; writeGuest(true); this.go({ name: "home" }); }
     async signedInAs(account, next = "home") {
         this.guest = false;
@@ -214,6 +216,10 @@ export class App {
         }
         if (!this.signedIn && !this.guest && route.name !== "startup" && !authOnly.includes(route.name) && route.name !== "signatures") {
             this.go({ name: "startup" }, true);
+            return;
+        }
+        if (route.name === "plans" && !this.tiers) {
+            this.go({ name: "home" }, true);
             return;
         }
         this.screen?.destroy?.();
