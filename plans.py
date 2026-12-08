@@ -43,6 +43,8 @@ class Plans:
             if plan.get("embed_level") not in EMBED_LEVELS:
                 raise ValueError(f"Invalid plan file: {key}.embed_level must be one of {', '.join(EMBED_LEVELS)}")
             self.plans[key] = dict(plan)
+        if self.cfg["enforcement"] is False:      # YAML reads a bare `off` as the boolean false, so the documented switch must accept it
+            self.cfg["enforcement"] = "off"
         if self.cfg["enforcement"] not in ("strict", "off"):
             raise ValueError("Invalid plan file: enforcement must be 'strict' or 'off'")
 

@@ -121,6 +121,10 @@ class DocumentSession:
         self.dirty = False
         self.recovery_dirty = False
         self.recovery_written_at = 0.0
+        self.recovery_token = secrets.token_hex(4)
+        # The copies this session wrote or took over. It replaces and removes these only: a copy left by a crash belongs to nobody until the person
+        # opens or discards it. Replaced as a whole, never changed in place, because Home reads it from another thread.
+        self.recovery_files: frozenset[Path] = frozenset()
         self.saved_at: float | None = None
         self.disk: tuple[int, int, str] | None = None   # (mtime_ns, size, sha256) of the file as we last read or wrote it
         self.base = package.copy()                      # the package as last opened/saved: the common ancestor for merging
@@ -672,30 +676,39 @@ class DocumentSession:
 
     # --------------------------------------------------------------------------------------------------- recovery
     def recovery_path(self) -> Path:
-        return self.store.recovery_dir / f"{safe_file_stem(self.doc_id)}.sldc"
+        return self.store.recovery_dir / f"{safe_file_stem(self.doc_id)[:100]}-r{self.recovery_token}.sldc"
 
     def write_recovery(self) -> bool:
-        """A crash-recovery copy of unsaved work (kept apart from the document; removed when the document is saved)."""
+        """A crash-recovery copy of unsaved work (kept apart from the document; removed when the document is saved).
+
+        Returns False when there is nothing to copy and raises when the copy could not be written, so that the caller reports it and tries again."""
         with self.lock:
             if not self.dirty or not self.recovery_dirty or self.readonly_reason and self.origin.get("kind") == "snapshot":
                 return False
-            try:
-                data = self.to_bytes()
-                atomic_write(self.recovery_path(), data)
-                meta = (self.path.as_posix() if self.path else "") + "\n" + str(time.time()) + "\n" + ("encrypted" if self.encrypted else "plain")
-                atomic_write(self.recovery_path().with_suffix(".txt"), meta.encode("utf-8"))
-            except Exception:                                  # noqa: BLE001 - recovery is best effort and must never break editing
-                return False
+            target = self.recovery_path()
+            superseded = self.recovery_files - {target}
+            self.recovery_files = self.recovery_files | {target}
+            atomic_write(target, self.to_bytes())
+            meta = (self.path.as_posix() if self.path else "") + "\n" + str(time.time()) + "\n" + ("encrypted" if self.encrypted else "plain")
+            atomic_write(target.with_suffix(".txt"), meta.encode("utf-8"))
+            self._remove_copies(superseded)                    # only now that the newer copy is complete
+            self.recovery_files = frozenset({target})
             self.recovery_dirty = False
             self.recovery_written_at = time.time()
             return True
 
     def discard_recovery(self) -> None:
-        for p in (self.recovery_path(), self.recovery_path().with_suffix(".txt")):
-            try:
-                p.unlink()
-            except OSError:
-                pass
+        self._remove_copies(self.recovery_files)
+        self.recovery_files = frozenset()
+
+    @staticmethod
+    def _remove_copies(copies: frozenset[Path]) -> None:
+        for data in copies:
+            for p in (data, data.with_suffix(".txt")):
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
 
     # ----------------------------------------------------------------------------------------------------- search
     def search(self, query: str, *, case: bool = False, whole: bool = False, limit: int = 2000) -> list[dict[str, Any]]:

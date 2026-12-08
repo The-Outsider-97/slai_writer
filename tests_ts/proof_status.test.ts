@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ProofStatus, RECOVERY_LIMIT, Recovery, retryAfterOf } from "../src/client/proof_status.js";
+import { ProofFlight, ProofStatus, RECOVERY_LIMIT, Recovery, retryAfterOf } from "../src/client/proof_status.js";
 
 const both = { spell: true, grammar: true };
 
@@ -88,5 +88,20 @@ describe("retrying a proofing service that failed to load", () => {
     assert.equal(retryAfterOf({ retryAfter: -3 }), null);
     assert.equal(retryAfterOf(undefined), null);
     assert.equal(retryAfterOf("x"), null);
+  });
+});
+
+describe("checks in flight", () => {
+  it("is busy from the first request until the last one has answered", () => {
+    const flight = new ProofFlight();
+    assert.equal(flight.busy, false);
+    flight.begin("spell"); flight.begin("grammar"); flight.begin("spell");
+    flight.end("spell"); flight.end("grammar");
+    assert.equal(flight.busy, true);                 // the second spelling request is still out
+    flight.end("spell");
+    assert.equal(flight.busy, false);
+    flight.end("spell");                             // an extra end never counts against the next request
+    flight.begin("spell");
+    assert.equal(flight.busy, true);
   });
 });

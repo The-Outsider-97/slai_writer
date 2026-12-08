@@ -60,7 +60,7 @@ class Library:
         found: list[dict[str, Any]] = []
         if not folder.is_dir():
             return found
-        open_ids = {s.doc_id for s in self.app.sessions.all()}
+        in_use = {copy.stem for s in self.app.sessions.all() for copy in s.recovery_files}      # an open document's own copy is not left over
         for meta in folder.glob("*.txt"):
             data = meta.with_suffix(".sldc")
             if not data.is_file():
@@ -72,10 +72,9 @@ class Library:
                 stamp = float(lines[1])
             except ValueError:
                 stamp = data.stat().st_mtime
-            doc_id = meta.stem
-            if any(safe_file_stem(i) == doc_id for i in open_ids):
+            if meta.stem in in_use:
                 continue
-            found.append({"id": doc_id, "path": lines[0] or None, "name": Path(lines[0]).stem if lines[0] else "Unsaved document",
+            found.append({"id": meta.stem, "path": lines[0] or None, "name": Path(lines[0]).stem if lines[0] else "Unsaved document",
                           "saved": stamp, "encrypted": lines[2] == "encrypted", "bytes": data.stat().st_size})
         return sorted(found, key=lambda r: -r["saved"])
 
@@ -96,6 +95,7 @@ class Library:
                                     origin={"kind": "recovery", "path": str(original) if original else None})
         session.dirty = True
         session.recovery_dirty = True
+        session.recovery_files = frozenset({data})          # taken over: replaced by this session's own copy, removed when saved or discarded
         if original and not session.pkg.document.get("title"):
             session.pkg.document["title"] = original.stem
         return self.app.sessions.add(session)

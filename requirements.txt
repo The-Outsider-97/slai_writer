@@ -2,13 +2,16 @@
 # The versions in the comments are the ones the test suites were run with; older versions were not tried.
 #
 # Needed for the core features (documents, accounts, signing):
+PyYAML                # tested with 6.0.3  : Writer's settings and plans (configs/*.yaml); Writer does not start without it
 cryptography          # tested with 50.0.1 : AES-GCM sealing of secrets at rest; Ed25519 document signing
 Pillow                # tested with 12.3.0 : image inspection (pictures, signature graphics, cursors, QR image)
 reportlab             # tested with 5.0.1  : the QR encoder for authenticator enrolment; the PDF writer used by Documaster
 #
 # Needed only by the feature named. Writer says exactly what is missing when one is absent (503 dependency_missing):
 pypdfium2             # tested with 5.13.0 : print preview (rasterises the real PDF)
-pypdf                 # tested with 6.17.0 : PDF preflight (page count, fonts not embedded)
+pypdf<7.2             # tested with 6.17.0 and 7.1.0 : PDF preflight (page count, fonts not embedded). 7.3.1 makes the export of a
+#                       contents list with its numbers on the left fail; raise the bound only after test_toc_layout passes.
+fonttools             # tested with 4.68.0 : reads the installed fonts' names for the font menu (SLAI src/utils/doc/_font_catalog.py)
 citeproc-py>=0.11.1   # APA 7 CSL citation processor; bundled assets/csl/apa.csl provides the offline style
 #
 # Not on PyPI, part of the SLAI checkout:

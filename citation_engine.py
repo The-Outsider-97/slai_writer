@@ -62,6 +62,38 @@ def _year_suffixes(references: list[dict[str, Any]]) -> dict[str, str]:
     return suffixes
 
 
+#: Surrounds a number appended to a family name that different first authors share, until the processor has sorted and rendered it. A control character
+#: sorts before every letter, so "Smith" stays ahead of "Smithson". It is taken out of every text before that text leaves this module.
+_TWIN = "\x01"
+
+
+def _shared_family_names(references: list[dict[str, Any]]) -> dict[str, tuple[str, str, str]]:
+    """APA 7 (8.20): when first authors share a family name but not initials, every in-text citation of them carries the initials, whatever the years.
+    citeproc-py does not do this, so two different people would print as the same ``(Smith, 2020)``.
+
+    Returns ``{source id: (marked family name, family name, initials)}``. The numbers in the marks follow the order of the initials, so the processor
+    still sorts these authors as APA does. A person typed several ways (Smith, Jane / J. Smith) has one first initial and is one author.
+    """
+    families: dict[str, dict[str, list[tuple[str, Any]]]] = {}
+    for ref in references:
+        if not ref.get("authors"):
+            continue
+        name = parse(str(ref["authors"][0]))
+        family, initial = name.key()
+        if initial:
+            families.setdefault(family, {}).setdefault(initial, []).append((str(ref["id"]), name))
+    marked: dict[str, tuple[str, str, str]] = {}
+    for people in families.values():
+        if len(people) <= 1:
+            continue
+        for number, initial in enumerate(sorted(people)):
+            written = {name.dotted_initials for _, name in people[initial]}
+            initials = written.pop() if len(written) == 1 else f"{initial.upper()}."    # typed with and without a middle name: the first initial only
+            for sid, name in people[initial]:
+                marked[sid.casefold()] = (f"{name.family}{_TWIN}{number:03d}{_TWIN}", name.family, initials)
+    return marked
+
+
 def csl_source(entry: dict[str, Any]) -> dict[str, Any]:
     kind = entry.get("source_type") or ("article-journal" if entry.get("container") else
                                         "book" if entry.get("publisher") else "webpage")
@@ -125,6 +157,8 @@ def styled_text(markup: str) -> tuple[str, list[dict[str, Any]]]:
 class CitationEngine:
     """One in-memory CSL context per bibliography/citation batch."""
 
+    twins: dict[str, tuple[str, str, str]] = {}      # filled per engine: first authors who share a family name (see _shared_family_names)
+
     def __init__(self, references: Iterable[dict[str, Any]]) -> None:
         citeproc = require("citeproc", needed_for="APA 7 citation formatting", package="citeproc-py")
         Citation, CitationItem, CitationStylesBibliography = citeproc.Citation, citeproc.CitationItem, citeproc.CitationStylesBibliography
@@ -134,7 +168,13 @@ class CitationEngine:
             raise DependencyMissing("The bundled APA 7 CSL definition was not found.")
         self.Citation, self.CitationItem, self.Locator = Citation, CitationItem, Locator
         self.references = [r for r in references if r.get("kind") == "citation"]
-        self.source = CiteProcJSON([csl_source(ref) for ref in self.references])
+        self.twins = _shared_family_names(self.references)
+        records = [csl_source(ref) for ref in self.references]
+        for record in records:
+            twin = self.twins.get(str(record["id"]).casefold())
+            if twin:
+                record["author"][0]["family"] = twin[0]
+        self.source = CiteProcJSON(records)
         for sid, suffix in _year_suffixes(self.references).items():
             self.source[sid]["year_suffix"] = suffix
         style = CitationStylesStyle(str(APA_STYLE), validate=False)
@@ -155,7 +195,10 @@ class CitationEngine:
         return len(self.groups) - 1
 
     def cite(self, index: int, *, narrative: bool = False) -> str:
-        mark = styled_text(str(self.bib.cite(self.groups[index], lambda _: None)))[0]
+        markup = str(self.bib.cite(self.groups[index], lambda _: None))
+        for marked, family, initials in self.twins.values():
+            markup = markup.replace(marked, f"{initials} {family}")
+        mark = styled_text(markup)[0]
         if narrative:
             return self.narrative(mark, [str(r["organization"]) for r in self.references if r.get("organization")])
         return mark
@@ -184,6 +227,9 @@ class CitationEngine:
         self.bib.sort()
         out = []
         for sid, item in zip(self.bib.keys, self.bib.bibliography()):
-            text, spans = styled_text(str(item))
+            markup = str(item)
+            for marked, family, _ in self.twins.values():
+                markup = markup.replace(marked, family)                  # the reference list already prints initials after the family name
+            text, spans = styled_text(markup)
             out.append((sid, text, spans))
         return out

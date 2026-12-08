@@ -65,8 +65,15 @@ class Name:
         """``Family, G. M.``: the reading as a reference list prints it, given names as initials (Jean-Pierre becomes J.-P.), an institution whole."""
         if self.literal:
             return self.family
-        initials = " ".join("-".join(f"{p[0]}." for p in word.split("-") if p) for word in re.split(r"[\s.]+", self.given) if word)
+        initials = self.dotted_initials
         return self.family + (f", {initials}" if initials else "") + (f", {self.suffix}" if self.suffix else "")
+
+    @property
+    def dotted_initials(self) -> str:
+        """The given names as a reference list prints them: ``J. A.``, and ``J.-P.`` for Jean-Pierre. Empty for an institution."""
+        if self.literal:
+            return ""
+        return " ".join("-".join(f"{p[0]}." for p in word.split("-") if p) for word in re.split(r"[\s.]+", self.given) if word)
 
     def canonical(self) -> str:
         """The name in the form that is read exactly: what to type to confirm or correct a reading."""

@@ -1,10 +1,12 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 
 /** Contrast of the colour tokens Writer actually runs with (the shared kit's palette under data-skin="soft"), read from the stylesheet itself, so a changed token is checked
  *  without anyone remembering to update a list. WCAG 2.x: 4.5:1 for text, 3:1 for the focus ring and other non-text parts of the interface. */
-const css = readFileSync(new URL("../../tools/web/slai-ui.css", import.meta.url), "utf8");
+// From the working directory, like the other fixtures: the compiled copy of this test (npm run test:compiled) lives elsewhere than its source.
+const css = readFileSync(join(process.cwd(), "..", "tools", "web", "slai-ui.css"), "utf8");
 
 function block(selector: string): string {
   const start = css.indexOf(`${selector} {`);
