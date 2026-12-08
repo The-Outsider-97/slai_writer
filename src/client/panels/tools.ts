@@ -36,8 +36,9 @@ export function toolEntries(ctx: DocCtx): ToolEntry[] {
 
 export function footerEntries(ctx: DocCtx): ToolEntry[] {
   const { app } = ctx;
-  return [
+  const entries: ToolEntry[] = [
     { id: "plans", label: "Plans & Pricing", icon: "n-plans", state: "", run: () => app.go({ name: "plans" }) },
     { id: "help", label: "Support SLAI Writer", icon: "n-support", state: "", run: () => app.go({ name: "help" }) },
   ];
+  return entries.filter((entry) => entry.id !== "plans" || app.tiers);
 }

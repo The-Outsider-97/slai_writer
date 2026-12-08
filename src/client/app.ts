@@ -122,6 +122,8 @@ export class App {
   get account(): AccountPublic | null { return this.boot?.account ?? null; }
   get prefs(): Prefs { return this.boot.prefs; }
   get plan(): string { return this.boot.plan; }
+  /** False when plans.yaml says `enforcement: off`: there is no payment tier, so no screen mentions plans or prices. */
+  get tiers(): boolean { return this.boot.plans.enforcement !== "off"; }
 
   continueAsGuest(): void { this.guest = true; writeGuest(true); this.go({ name: "home" }); }
 
@@ -209,6 +211,7 @@ export class App {
     const authOnly: RouteName[] = ["startup", "verify", "twofa", "reset", "recover"];
     if (authOnly.includes(route.name) && this.signedIn) { this.go({ name: "home" }, true); return; }
     if (!this.signedIn && !this.guest && route.name !== "startup" && !authOnly.includes(route.name) && route.name !== "signatures") { this.go({ name: "startup" }, true); return; }
+    if (route.name === "plans" && !this.tiers) { this.go({ name: "home" }, true); return; }
     this.screen?.destroy?.();
     this.screen = null;
     this.route = route;

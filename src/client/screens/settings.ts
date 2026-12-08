@@ -106,7 +106,7 @@ export async function settingsScreen(app: App): Promise<Screen> {
       comp("Grammar and AI", caps.ai.grammar.available, caps.ai.grammar.note),
       comp("E-mail (sign-up and password reset)", caps.email.configured, caps.email.configured ? "configured" : caps.email.reason ?? "not configured"),
       comp("QR codes for authenticators", caps.qr.available, caps.qr.available ? "ready" : caps.qr.reason ?? "unavailable"),
-      comp("Billing", caps.billing.configured, caps.billing.configured ? "connected" : caps.billing.reason ?? "no payment provider is connected"),
+      app.tiers ? comp("Billing", caps.billing.configured, caps.billing.configured ? "connected" : caps.billing.reason ?? "no payment provider is connected") : null,
       comp("Shared workspace", caps.workspace.available, caps.workspace.available ? "connected" : caps.workspace.reason),
       comp("Native file dialogs", caps.nativePicker, caps.nativePicker ? "available" : "not available; Writer uses its own chooser")));
 

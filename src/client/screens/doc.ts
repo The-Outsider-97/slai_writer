@@ -487,14 +487,19 @@ export async function docScreen(app: App, route: Route): Promise<Screen> {
   return {
     el: root,
     focus(): void {
+      const place = (): void => {
+        const first = ed.model.order[0];
+        if (first && !ed.readOnly && ed.model.order.length === 1 && ed.model.block(first)?.text === "") ed.focusBlock(first, 0); else ed.host.focus({ preventScroll: true });
+      };
+      place();                                    // at once: a key pressed as the page appears must land in it, not on the document body
       // The page was built before it was on screen, so measure and lay it out again now, and again when fonts have loaded.
       window.requestAnimationFrame(() => {
+        const caret = ed.recallSelection();       // where typing has got to meanwhile; laying out again must not move it back
         ed.layout();
         applyArrangement();
         setZoom(zoomMode === "custom" ? app.prefs.zoom : zoomMode);
         status.update();
-        const first = ed.model.order[0];
-        if (first && !ed.readOnly && ed.model.order.length === 1 && ed.model.block(first)?.text === "") ed.focusBlock(first, 0); else ed.host.focus({ preventScroll: true });
+        if (caret) ed.refocus(caret); else place();
       });
       void document.fonts?.ready.then(() => { ed.layout(); setZoom(zoomMode === "custom" ? app.prefs.zoom : zoomMode); });
     },

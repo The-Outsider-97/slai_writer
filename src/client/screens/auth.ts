@@ -118,7 +118,7 @@ export function startupScreen(app: App): Screen {
     h("button", { class: "linkbtn upload-sig", type: "button", on: { click: () => app.go({ name: "signatures" }) } }, h("span", { class: "clip", attrs: { "aria-hidden": "true" } }), "Upload signature(s)"));
   const guest = h("button", { class: "linkbtn guest", type: "button", text: "Continue as a guest", on: { click: () => app.continueAsGuest() } });
   const notes = h("div", { class: "auth-notes" },
-    h("p", { class: "fine", text: "A guest can create, edit, save, reopen and export documents on this computer without an account. Some features are limited. Logging in does not unlock everything: paid features need a plan." }),
+    h("p", { class: "fine", text: `A guest can create, edit, save, reopen and export documents on this computer without an account.${app.tiers ? " Some features are limited. Logging in does not unlock everything: paid features need a plan." : ""}` }),
     !email_ok.configured ? notice(`${email_ok.reason ?? "E-mail delivery is not set up."} Signup and password reset send you an e-mail, so they are unavailable until it is. Login and guest use are not affected.`, "warn", "E-mail is not configured.") : null);
   return frame(app, card(form, signatureBox, guest, notes));
 }

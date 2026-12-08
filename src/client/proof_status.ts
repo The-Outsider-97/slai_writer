@@ -54,6 +54,22 @@ export class Recovery {
   reset(kind?: ProofKind): void { if (kind) this.attempts.delete(kind); else this.attempts.clear(); }
 }
 
+/** The checks that are on their way to the server. A browser keeps only a few connections open to one server, and the first check after a start can take many
+ *  seconds while the dictionary loads. If every pause in typing sent two more checks, they would fill those connections and the typed text would wait behind
+ *  them, so an automatic check starts only when none is running; what changed meanwhile is sent once, afterwards. */
+export class ProofFlight {
+  private readonly running = new Map<ProofKind, number>();
+
+  begin(kind: ProofKind): void { this.running.set(kind, (this.running.get(kind) ?? 0) + 1); }
+
+  end(kind: ProofKind): void {
+    const left = (this.running.get(kind) ?? 0) - 1;
+    if (left > 0) this.running.set(kind, left); else this.running.delete(kind);
+  }
+
+  get busy(): boolean { return this.running.size > 0; }
+}
+
 /** The pause (in seconds) a failed proofing response asks for: in `details.retryAfter` of an error, or `retryAfter` of an answer. */
 export function retryAfterOf(source: unknown): number | null {
   if (!source || typeof source !== "object") return null;

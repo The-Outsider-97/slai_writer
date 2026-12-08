@@ -42,8 +42,8 @@ export async function profileScreen(app: App): Promise<Screen> {
     clear(host);
     host.append(
       section("Account", h("dl", { class: "facts" }, h("dt", { text: "Username" }), h("dd", { text: a.username }), h("dt", { text: "Email" }), h("dd", { text: a.email }), h("dt", { text: "Created" }), h("dd", { text: when(a.created) }),
-        h("dt", { text: "Plan" }), h("dd", { text: `${a.plan[0]?.toUpperCase()}${a.plan.slice(1)}${a.planSource === "none" ? " (no purchase)" : ""}` })),
-        h("div", { class: "actions" }, button("Plans & Pricing", () => { app.go({ name: "plans" }); }, "", "tag"), button("Sign out", () => app.signOut(), "", "log-out"))));
+        app.tiers ? [h("dt", { text: "Plan" }), h("dd", { text: `${a.plan[0]?.toUpperCase()}${a.plan.slice(1)}${a.planSource === "none" ? " (no purchase)" : ""}` })] : null),
+        h("div", { class: "actions" }, app.tiers ? button("Plans & Pricing", () => { app.go({ name: "plans" }); }, "", "tag") : null, button("Sign out", () => app.signOut(), "", "log-out"))));
 
     const mfa: HTMLElement[] = [h("p", {}, statusBadge(a.twoFactor ? "Two-factor is on" : "Two-factor is off", a.twoFactor ? "ok" : "warn"), a.twoFactor ? ` ${a.recoveryCodesLeft} recovery code${a.recoveryCodesLeft === 1 ? "" : "s"} left.` : " Turn it on to protect this account with an authenticator app.")];
     if (a.mfaResetAt) mfa.push(notice(h("span", {}, `A recovery of your authenticator is pending until ${when(a.mfaResetAt)}. If you did not start it, cancel it now. `, button("Cancel recovery", async () => { await api.post("/account/mfa-recovery/cancel", {}); toast("Recovery cancelled.", { kind: "ok" }); await refresh(); }, "danger")), "warn", "Recovery pending."));

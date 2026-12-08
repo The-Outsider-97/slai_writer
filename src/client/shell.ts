@@ -26,7 +26,7 @@ export function sidebarItems(app: App): { top: SidebarItem[]; bottom: SidebarIte
     { id: "plans", label: "Plans & Pricing", icon: "tag", design: "n-plans", route: "plans", run: () => app.go({ name: "plans" }) },
     { id: "help", label: "Support SLAI Writer", icon: "help", design: "n-support", route: "help", run: () => app.go({ name: "help" }) },
   ];
-  return { top, bottom };
+  return { top, bottom: bottom.filter((item) => item.id !== "plans" || app.tiers) };
 }
 
 export function buildSidebar(app: App, active: RouteName | null, after?: () => void): HTMLElement {

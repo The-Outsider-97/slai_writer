@@ -397,6 +397,8 @@ export function refreshBlock(wrapper: HTMLElement, block: Block, ctx: RenderCont
     if (!el || el.tagName !== `H${block.attributes?.level ?? 1}`) return false;
   }
   if (block.type === "list_item" || block.type === "table" || block.type === "figure" || block.type === "equation" || block.type === "embed") return false;
+  // A paragraph that became (or stopped being) a horizontal rule or a shape is a different element, not new text: draw it again.
+  if (wrapper.classList.contains("b-rule") || ruleOf(block) || shapeOf(block)) return false;
   const el = wrapper.querySelector<HTMLElement>("[data-edit=text]");
   if (!el) return false;
   el.removeAttribute("style");

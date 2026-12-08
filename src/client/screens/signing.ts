@@ -96,7 +96,7 @@ export async function verifyScreen(app: App, route: { sid?: string }): Promise<S
     const headline = { unsigned: "Unsigned", signed: "Signed", problem: "Problem found", modified_draft: "Modified draft" }[v.status];
     stage.appendChild(h("div", { class: "verify-head" }, h("span", { class: `pill ${v.status}`, text: headline }), h("span", { class: "muted", text: `Current: revision ${v.revision.number}` })));
     if (v.status === "modified_draft" && snap) stage.appendChild(notice(`Modified since signed revision ${snap.revisionNumber}. Revision ${v.revision.number} is unsigned. A valid signature covers revision ${snap.revisionNumber}; it does not sign the current draft.`, "warn"));
-    else if (v.status === "unsigned") stage.appendChild(notice("This document and its saved versions carry no signature. Verification stays available without a paid plan.", "info"));
+    else if (v.status === "unsigned") stage.appendChild(notice(`This document and its saved versions carry no signature.${app.tiers ? " Verification stays available without a paid plan." : ""}`, "info"));
     else if (v.status === "problem") stage.appendChild(notice("A signature on this document does not verify. See the table for which part failed. Tampering is invalid; missing evidence is indeterminate.", "danger"));
     else stage.appendChild(notice(`Signed. The signature covers revision ${v.revision.number}.`, "ok"));
     if (latest) {

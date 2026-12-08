@@ -65,7 +65,7 @@ export async function newDocScreen(app: App): Promise<Screen> {
     if (!chosen.available) {
       const needed = PLAN_NAME[chosen.minPlan] ?? chosen.minPlan;
       disclosure.appendChild(notice(h("span", {}, `${chosen.name} is part of the ${needed} plan; you are on ${PLAN_NAME[data.plan] ?? data.plan}. `, h("button", { class: "linkbtn", type: "button", text: "See Plans & Pricing", on: { click: () => app.go({ name: "plans" }) } }), " Blank, Letter and Meeting notes are always available."), "warn", "A paid template."));
-    } else if (chosen.id !== "blank") disclosure.appendChild(notice("Paid-template requirements are disclosed before creation: this template is included in your plan.", "info"));
+    } else if (app.tiers && chosen.id !== "blank") disclosure.appendChild(notice("Paid-template requirements are disclosed before creation: this template is included in your plan.", "info"));
   };
 
   const create = async (): Promise<void> => {

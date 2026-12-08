@@ -22,9 +22,9 @@ export function helpScreen(app: App): Screen {
   const shell = buildShell(app, "help");
   const caps = app.boot.capabilities;
   const diagnostics = (): string => [
-    `SLAI Writer ${app.boot.app.version}`, `Plan: ${app.plan}`, `Signed in: ${app.signedIn ? "yes" : "no (guest)"}`,
+    `SLAI Writer ${app.boot.app.version}`, `Plan: ${app.tiers ? app.plan : "no payment tier"}`, `Signed in: ${app.signedIn ? "yes" : "no (guest)"}`,
     `Documaster: ${caps.documaster.available ? "ready" : `unavailable (${caps.documaster.reason ?? "unknown"})`}`, `Spell checker: ${caps.ai.spell.available ? "ready" : "unavailable"}`,
-    `AI providers: ${caps.ai.providers.map((p) => `${p.id}=${p.available ? "yes" : "no"}`).join(", ") || "none"}`, `E-mail configured: ${caps.email.configured ? "yes" : "no"}`, `Billing connected: ${caps.billing.configured ? "yes" : "no"}`,
+    `AI providers: ${caps.ai.providers.map((p) => `${p.id}=${p.available ? "yes" : "no"}`).join(", ") || "none"}`, `E-mail configured: ${caps.email.configured ? "yes" : "no"}`, ...(app.tiers ? [`Billing connected: ${caps.billing.configured ? "yes" : "no"}`] : []),
     `Workspace: ${caps.workspace.available ? "connected" : "not connected"}`, `Open documents: ${app.docs.size}`, `Browser: ${navigator.userAgent}`,
   ].join("\n");
   shell.main.append(

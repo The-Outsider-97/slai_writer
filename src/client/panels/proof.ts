@@ -7,7 +7,7 @@ import type { DocCtx, Panel } from "../docctx.js";
 import { api, errorText } from "../net.js";
 import type { DocState, Patch } from "../types.js";
 import { button, checkbox, fill, notice, selectField, statusBadge } from "../widgets.js";
-import { ProofStatus, Recovery, retryAfterOf } from "../proof_status.js";
+import { ProofFlight, ProofStatus, Recovery, retryAfterOf } from "../proof_status.js";
 
 /** One finding, as Writer's proofreading layer returns it: category, exact range, explanation, replacements, confidence and provider. */
 interface Issue {
@@ -40,6 +40,8 @@ export function createProofPanel(ctx: DocCtx): Panel {
   let autoTimer: number | undefined;
   let current = -1;                    // the issue Next / Previous last went to
   const pendingBlocks = new Set<string>();
+  let closed = false;
+  const flight = new ProofFlight();   // checks on their way to the server: an automatic one waits for them, so slow checks never queue up in front of saves
   const status = new ProofStatus();   // checks that said they cannot run, and why
   const recovery = new Recovery();            // bounded automatic retries of a service that failed to load
   const recoveryTimers = new Map<"spell" | "grammar", number>();
@@ -169,6 +171,7 @@ export function createProofPanel(ctx: DocCtx): Panel {
     if (btn) btn.disabled = true;
     const mine = ++sequence[what];
     if (btn || whole) { cancelRecovery(what); recovery.reset(what); }          // the person asked: start over, and do not leave an old retry queued
+    flight.begin(what);
     try {
       await ed.whenIdle();
       const blocks = changed ?? (whole ? undefined : targets());
@@ -213,7 +216,11 @@ export function createProofPanel(ctx: DocCtx): Panel {
         issuesBox.appendChild(notice(errorText(e), "danger", what === "spell" ? "Spelling is not available here." : "Grammar is not available here."));
       }
       if (btn) checkedVersion = -1;
-    } finally { if (btn) btn.disabled = false; }
+    } finally {
+      if (btn) btn.disabled = false;
+      flight.end(what);
+      if (!closed && !flight.busy && pendingBlocks.size) scheduleAutomatic([]);          // text typed while the check ran is checked now, in one request
+    }
   };
 
   /** Try a service that failed to load again after the pause the server asked for. Only while the page is visible and the check is switched on; at most
@@ -249,6 +256,7 @@ export function createProofPanel(ctx: DocCtx): Panel {
     window.clearTimeout(autoTimer);
     if (!pendingBlocks.size || (!app.prefs.spell && !app.prefs.grammar)) return;
     autoTimer = window.setTimeout(() => {
+      if (flight.busy) return;                                    // the running check schedules the next one when it ends
       const changed = [...pendingBlocks]; pendingBlocks.clear();
       // Run these checks independently: an unavailable grammar model must not
       // disable deterministic spelling, and neither path may block editing.
@@ -417,5 +425,5 @@ export function createProofPanel(ctx: DocCtx): Panel {
   ];
   // Check a bounded initial window; subsequent document edits are incremental.
   scheduleAutomatic(ed.model.order.slice(0, 100));
-  return { el: root, refresh: () => { paintAi(); }, destroy: () => { window.clearTimeout(autoTimer); resetRecovery(); document.removeEventListener("visibilitychange", onVisible); stop(); off.forEach((f) => f()); ed.decor.clear("typo"); ed.decor.clear("grammar"); ed.decor.clear("style"); } };
+  return { el: root, refresh: () => { paintAi(); }, destroy: () => { closed = true; window.clearTimeout(autoTimer); resetRecovery(); document.removeEventListener("visibilitychange", onVisible); stop(); off.forEach((f) => f()); ed.decor.clear("typo"); ed.decor.clear("grammar"); ed.decor.clear("style"); } };
 }
