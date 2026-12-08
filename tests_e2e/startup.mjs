@@ -52,7 +52,7 @@ await R.scenario("the first screen is interactive as soon as the loader goes (no
 await R.scenario("starting straight into an existing document opens the editor", async () => {
   const p = await open(); await p.goto(`${base}/?token=${token}`);
   await p.getByRole("button", { name: "Continue as a guest" }).click(); await p.getByRole("button", { name: "New Page" }).first().click();
-  await p.getByRole("button", { name: "Create document" }).click(); await p.waitForSelector("#main");
+  await p.getByRole("button", { name: "Create document" }).click(); await p.waitForSelector(".sheet");
   await until(async () => p.url().includes("/doc/"), "doc route"); const url = p.url();
   await p.reload(); await p.waitForSelector("#main"); await until(async () => (await loader(p).count()) === 0, "loader gone on reopen");
   ok(p.url() === url, "same document after reload");

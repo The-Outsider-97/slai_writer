@@ -113,5 +113,10 @@ class ApiCase(unittest.TestCase):
         self.docs = self.root / f"docs-{self._testMethodName}"
         self.docs.mkdir(exist_ok=True)
 
+    def strict_plans(self, enforcement="strict"):
+        """The shipped plans.yaml may have the payment tier switched off, so a test about plans says which mode it needs."""
+        self.addCleanup(self.app.plans.cfg.__setitem__, "enforcement", self.app.plans.cfg["enforcement"])
+        self.app.plans.cfg["enforcement"] = enforcement
+
     def new_doc(self, name="Draft", template="blank", **extra):
         return self.web.ok("POST", "/api/docs/new", {"name": name, "template": template, "directory": str(self.docs), **extra})

@@ -68,6 +68,20 @@ class Names(unittest.TestCase):
                                    ref("g", "Second work", ["Smith, Adam"], 2020, "article-journal", container="Journal"))
         self.assertNotEqual(marks["f"], marks["g"], f"{marks} : two different people must be told apart (by initials or a year letter)")
 
+    def test_shared_family_names_carry_initials_in_every_citation_and_keep_the_apa_order(self):
+        refs = [ref("s1", "Other", ["Smithson, Al"], 2020), ref("s2", "Later", ["Smith, Jane"], 2020), ref("s3", "Early", ["Smith, Adam"], 2022),
+                ref("s4", "Team", ["Jean-Pierre Smith", "Doe, John"], 2018)]
+        engine = CitationEngine(refs)
+        group = engine.register(["s1", "s2", "s3", "s4"])
+        mark = engine.cite(group)
+        for expected in ("A. Smith, 2022", "J. Smith, 2020", "Smithson, 2020"):
+            self.assertIn(expected, mark)
+        self.assertLess(mark.index("A. Smith"), mark.index("Smithson"))
+        lines = [text for _, text, _ in engine.bibliography()]
+        self.assertFalse(any("\x01" in text for text in [mark, *lines]), "no internal mark may reach the page")
+        self.assertTrue(lines[-1].startswith("Smithson, A."), lines)
+        self.assertTrue(any(text.startswith("Smith, A.") for text in lines), lines)
+
     def test_the_same_person_typed_three_ways_is_one_author_and_gets_year_letters(self):
         marks, _ = self.render(ref("h", "Alpha", ["Smith, Jane"], 2021), ref("i", "Beta", ["Jane Smith"], 2021))
         self.assertEqual(sorted(marks.values()), ["(Smith, 2021a)", "(Smith, 2021b)"])

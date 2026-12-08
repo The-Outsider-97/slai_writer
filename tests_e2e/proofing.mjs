@@ -264,6 +264,21 @@ try {
     await page.unroute("**/api/docs/*/proof");
   });
 
+  await scenario("a slow check never piles up requests: typing is saved at once and the newest text is checked afterwards", async () => {
+    await fresh([["paragraph", "Start."]]);
+    await settle();
+    let out = 0, most = 0, calls = 0;
+    await page.route("**/api/docs/*/proof", async (route) => { calls += 1; out += 1; most = Math.max(most, out); await delay(4000); await route.continue(); out -= 1; });
+    await page.locator("#main .blk [data-edit=text]").first().click();
+    await page.keyboard.press("End");
+    for (const word of [" one", " two", " three", " four", " teh"]) { await page.keyboard.type(word); await delay(800); }
+    await until(async () => (await text("b00001")).endsWith("teh"), "typed text reaches the server while a check is still running", 2000);
+    ok(most <= 2, `at most one spelling and one grammar request at a time, saw ${most}`);
+    await until(async () => (await marks("w-typo")).some((m) => m.toLowerCase() === "teh"), "the last word is checked once the slow checks end", 20000);
+    ok(calls <= 6, `a few requests for five pauses in typing, not two per pause: ${calls}`);
+    await page.unroute("**/api/docs/*/proof");
+  });
+
   await scenario("the check is local: no request leaves this computer", async () => {
     await fresh([["paragraph", "Teh text."]]);
     const external = [];

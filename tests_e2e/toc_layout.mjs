@@ -132,7 +132,9 @@ try {
   for (const [name, look] of CASES) {
     await scenario(`the editing view and the PDF agree: ${name}`, async () => {
       await setLook(look);
-      const editor = (await editorEntries()).entries;
+      // The numbers come from the server's page layout, which on a busy computer is later than any fixed pause.
+      const editor = await until(async () => { const found = (await editorEntries()).entries; return NAMES.every((n) => found[n]?.number) ? found : null; },
+        "a page number beside every entry in the editing view", 25000);
       const leaderChar = look.leader === "dots" ? "." : look.leader === "dashes" ? "-" : look.leader === "custom" ? look.leader_char : "§";
       const pdf = await pdfEntries("case", leaderChar);
       const frame = pdf.frame[1] - pdf.frame[0];

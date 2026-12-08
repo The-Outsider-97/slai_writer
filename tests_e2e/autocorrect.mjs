@@ -2,7 +2,7 @@
  *  and what is saved cannot disagree. Covers capitals, the em dash, the caret, Undo (a correction is its own step and is not made again), the `___` rule with Enter, text after
  *  an emoji, and the settings screen.
  *    NODE_PATH=<dir with playwright> node tests_e2e/autocorrect.mjs
- *  NOT RUN in the environment this file was written in (no Playwright or Chromium there); it needs a first run on a machine that has them. */
+ */
 import { startServer, runner, chromium, until, ok, eq, delay } from "./harness.mjs";
 
 const server = await startServer("acx");
@@ -110,7 +110,7 @@ try {
 
   await scenario("the settings turn each rule off, and the change applies at the next keystroke", async () => {
     await fresh();
-    await page.goto(`${server.base}/settings`);
+    await page.goto(`${server.base}/#/settings`);
     await page.getByLabel("Capitalize the first letter of sentences").uncheck();
     await page.getByLabel("Replace two hyphens (--) with an em dash (—)").uncheck();
     await delay(500);

@@ -195,6 +195,17 @@ class Exports(Workbench):
                     expected = 25 if number % 2 else 15
                     self.assertAlmostEqual(edge[0], expected, delta=1.5, msg=f"{fmt} page {number}: left edge of the text")
 
+    def test_a_binding_gutter_without_mirroring_comes_back_from_word(self):
+        """A gutter at the top (and no mirroring) is a Word field of its own, so it survives the round trip too."""
+        exchange = self.exchange()
+        self.app.settings.max_upload_bytes = 20 * 1024 * 1024
+        session = self.manuscript(1)
+        session.apply({"op": "page_layout", "scope": "document", "gutter_mm": 8, "gutter_position": "top", "margins_mm": {"top": 20}}, None)
+        report = exchange.export(session, "docx", self.root / "top")
+        doc = exchange.import_path(Path(report["path"]), password=None, profile="guest").doc
+        self.assertEqual(list(doc["extensions"]["slai.writer"]["book_layouts"].values()), [{"gutter_mm": 8.0, "gutter_position": "top"}])
+        self.assertEqual(round(doc["sections"][0]["page"]["margins_mm"]["top"]), 20)
+
     def test_a_mirrored_word_document_comes_back_as_mirrored_margins(self):
         """What Writer writes to DOCX is read back as the same book layout: the inside and outside margins, the gutter, mirrored."""
         exchange = self.exchange()

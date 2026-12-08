@@ -26,10 +26,13 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "writer-e2e-"));
 const library = path.join(tmp, "library");
 const config = path.join(tmp, "config.yaml");
 fs.writeFileSync(config, fs.readFileSync(path.join(appDir, "configs", "config.yaml"), "utf8").replace('library_root: ""', `library_root: "${library.replaceAll("\\", "/")}"`));
+// These scenarios describe the plans screen, so this server runs with plans enforced whatever the shipped switch says (plans_off.mjs covers "off").
+const plans = path.join(tmp, "plans.yaml");
+fs.writeFileSync(plans, fs.readFileSync(path.join(appDir, "configs", "plans.yaml"), "utf8").replace(/^enforcement:.*$/m, "enforcement: strict"));
 const port = await freePort();
 const token = "e2e-token";
 const base = `http://127.0.0.1:${port}`;
-const server = spawn("python3", ["-m", "applications.slai_writer", "--data-dir", path.join(tmp, "data"), "--port", String(port), "--token", token, "--no-browser", "--config", config],
+const server = spawn("python3", ["-m", "applications.slai_writer", "--data-dir", path.join(tmp, "data"), "--port", String(port), "--token", token, "--no-browser", "--config", config, "--plans", plans],
   { cwd: slaiRoot, env: { ...process.env, PYTHONPATH: slaiRoot }, stdio: ["ignore", "pipe", "pipe"] });
 let serverLog = "";
 server.stdout.on("data", (d) => { serverLog += d; });
@@ -60,7 +63,7 @@ const newDoc = async (name) => {
   await page.getByRole("button", { name: "New Page" }).first().click();
   if (name) await page.getByLabel("Document name").fill(name);
   await page.getByRole("button", { name: "Create document" }).click();
-  await page.waitForSelector("#main");
+  await page.locator(".sheet").first().waitFor();        // not #main: the New screen has one too, and typing would start before the page exists
   await page.waitForTimeout(300);
 };
 const isSaved = async () => (await page.locator('.etop button[aria-label^="Save"]').first().getAttribute("aria-label")) === "Save";
@@ -166,6 +169,19 @@ await scenario("bold and heading formatting are stored in the document", async (
   await page.keyboard.press("End"); await page.keyboard.press("Enter"); await page.keyboard.type("Chapter");
   await page.getByRole("toolbar", { name: "Formatting" }).getByLabel("Paragraph style", { exact: true }).selectOption({ label: "Heading 1" });   // the first select is the formatting scope
   await until(async () => (await state()).blocks.some((b) => b.type === "heading" && b.text === "Chapter"), "a Heading 1 block");
+});
+
+await scenario("keys pressed as a new page appears are not lost, even when the browser is slow to draw", async () => {
+  await guest();
+  // A busy computer draws its next frame late. Make that certain: every frame callback now waits most of a second.
+  await page.evaluate(() => { window.requestAnimationFrame = (fn) => window.setTimeout(() => fn(performance.now()), 700); });
+  await page.getByRole("button", { name: "New Page" }).first().click();
+  await page.getByRole("button", { name: "Create document" }).click();
+  await page.locator(".sheet").first().waitFor();
+  await page.keyboard.type("Remember");
+  await page.waitForTimeout(1200);                                         // the late frame has run
+  await page.keyboard.type(" this.");
+  await until(async () => (await blockTexts()).includes("paragraph:Remember this."), "every typed character, in order");
 });
 
 await scenario("save, close the screen, reopen from Home: the text is still there", async () => {

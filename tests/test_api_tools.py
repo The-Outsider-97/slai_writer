@@ -123,6 +123,7 @@ class Embeds(ApiCase):
         return {"kind": "writer.stats", "params": {"metric": "words"}, "inputs": [{"ref": block["id"]}]}
 
     def test_guest_plan_can_preview_but_not_apply(self):
+        self.strict_plans()
         state = self.new_doc("Embed")
         write(self.web, state, "one two three four")
         block = self.web.ok("GET", f"/api/docs/{state['sid']}")["blocks"][-1]
@@ -136,6 +137,7 @@ class Embeds(ApiCase):
         self.assertIn("plan", body["error"]["message"].lower())
 
     def test_apply_lock_and_denied_role(self):
+        self.strict_plans()
         web = self.creator()
         state = web.ok("POST", "/api/docs/new", {"name": "Locked", "directory": str(self.docs)})
         sid = state["sid"]

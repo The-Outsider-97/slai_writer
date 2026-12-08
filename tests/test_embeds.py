@@ -1,3 +1,4 @@
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -14,6 +15,7 @@ class EmbedTests(Workbench):
     def setUp(self):
         super().setUp()
         self.app.plans = Plans(PLANS)
+        self.app.plans.cfg["enforcement"] = "strict"      # these tests are about the tiers, whatever the shipped file switches
         self.em = Embeds(self.app)
         self.session = self.new_session(text="Ten words here: the quick brown fox jumps over the lazy dog. It is nice.")
         self.src = self.session.doc["blocks"][-1]["id"]
@@ -136,6 +138,21 @@ class EmbedTests(Workbench):
         self.store.claim(self.session.doc_id, "someone-else")
         patch = self.session.apply({"op": "text", "block": self.src, "start": 0, "end": 1, "insert": "X"}, None)
         self.assertNotIn("params", str(patch.get("document", {}).get("embeds", "")).replace("'params': {}", ""))
+
+
+class ShippedPlanSwitch(unittest.TestCase):
+    """`enforcement: off` is the documented way to run without a payment tier; YAML reads the bare word as false."""
+
+    def test_the_switch_loads_with_and_without_quotes(self):
+        source = PLANS.read_text(encoding="utf-8")
+        self.assertIn('enforcement: "off"', source)
+        for written in ('"off"', "off", "strict"):
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "plans.yaml"
+                path.write_text(source.replace('enforcement: "off"', f"enforcement: {written}"), encoding="utf-8")
+                plans = Plans(path)
+            self.assertEqual(plans.cfg["enforcement"], written.strip('"'))
+            self.assertEqual(plans.enforcing, written == "strict")
 
 
 if __name__ == "__main__":

@@ -214,10 +214,11 @@ try {
     await page.keyboard.type("def"); await delay(1500);
     await page.keyboard.press("Backspace"); await delay(1500);
     const done = await texts();
-    for (let i = 0; i < 4; i++) { await page.keyboard.press("Control+z"); await delay(350); }   // Backspace, the typed "def", Enter, the typed "abc": four steps
-    eq(await texts(), start, "four Undo steps return to the original");
-    for (let i = 0; i < 4; i++) { await page.keyboard.press("Control+y"); await delay(350); }
-    eq(await texts(), done, "four Redo steps return to where it was");
+    // Backspace, the typed "def", Enter, the capital AutoCorrect gave "abc" at Enter (its own step by design), the typed "abc": five steps
+    for (let i = 0; i < 5; i++) { await page.keyboard.press("Control+z"); await delay(350); }
+    eq(await texts(), start, "five Undo steps return to the original");
+    for (let i = 0; i < 5; i++) { await page.keyboard.press("Control+y"); await delay(350); }
+    eq(await texts(), done, "five Redo steps return to where it was");
   });
 
   await scenario("find and replace across pages: count, next, replace one, replace all, and one Undo for Replace all", async () => {
@@ -367,7 +368,8 @@ try {
     down = false;
     await page.unroute("**/api/docs/*/ops").catch(() => {});
     await page.keyboard.type("!", { delay: 5 });
-    await until(async () => (await texts())[2].endsWith("kept while offline!"), "everything typed reached the server after it came back", 15000);
+    // AutoCorrect gives the new sentence its capital; every typed character must be there.
+    await until(async () => (await texts())[2].endsWith("dog. Kept while offline!"), "everything typed reached the server after it came back", 15000);
   });
 } finally {
   await context?.close();

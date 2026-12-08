@@ -306,7 +306,15 @@ class HomeAndLibrary(ApiCase):
         status, _ = self.web.api("GET", f"/api/fs/browse?path={self.docs}/missing")
         self.assertEqual(status, 404)
 
+    def test_without_a_payment_tier_every_template_is_open(self):
+        self.strict_plans("off")
+        listing = self.web.ok("GET", "/api/templates")
+        self.assertTrue(all(t["available"] for t in listing["templates"]))
+        self.web.ok("POST", "/api/docs/new", {"name": "Open thesis", "template": "thesis", "directory": str(self.docs)})
+        self.assertEqual(self.web.ok("GET", "/api/bootstrap")["plans"]["enforcement"], "off")
+
     def test_templates_follow_the_plan_and_say_so(self):
+        self.strict_plans()
         listing = self.web.ok("GET", "/api/templates")
         by_id = {t["id"]: t for t in listing["templates"]}
         self.assertTrue(by_id["blank"]["available"])
