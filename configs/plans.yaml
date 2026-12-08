@@ -3,7 +3,8 @@
 # month, excluding VAT (checkout must add it). Nothing in this file moves money: there is no payment provider in SLAI Writer, so a paid
 # plan can only become active through a real billing integration (see docs/OPERATIONS.md); the app never simulates a purchase.
 currency: EUR
-enforcement: strict          # strict: features follow the account's plan. off: nothing is limited on this computer (self-hosted / development).
+# Temporarily "off" for testing (8 December 2026): no payment tier, nothing is locked and no pricing is shown. Set to "strict" to restore it.
+enforcement: "off"           # strict: features follow the account's plan. off: nothing is limited on this computer (self-hosted / development).
 yearly_discount_percent: 10
 student_discount_percent: 30 # provisional: eligibility and stacking with other offers are undecided, so nothing is promised
 vat_note: "Displayed base prices exclude applicable VAT, which checkout must include."
