@@ -1,0 +1,122 @@
+# SLAI Writer: the mandatory integration gate, on Linux and Windows.
+#
+# Repository topology. SLAI Writer is its own repository but cannot run alone: it imports the shared `applications.tools` package and SLAI's SLDC
+# modules from the SLAI repository, and the Documaster converters from the Documaster repository. The three are therefore checked out into the
+# layout Writer expects (`slai/applications/slai_writer`, `slai/applications/Documaster`) and every step runs from the `slai` root.
+# SLAI is taken from the maintained release branch (SLAI-v.2.5), not the default branch; change `ref:` when the line moves on.
+#
+# What it enforces (the 12 November audit's P1 finding):
+#   * every export and import check runs against the real tools (Documaster, LibreOffice, poppler, pdfplumber, pypdf, python-docx, citeproc-py);
+#   * SLAI_REQUIRE_INTEGRATION=1 turns any skipped check, for any reason, into a failure of the job (tests/gate.py);
+#   * exported documents are read back and measured by software that did not write them, on both operating systems.
+# Sibling repositories change without a Writer commit, so the gate also runs weekly and can be started by hand.
+# To make a skip unmergeable, mark `gate (ubuntu-24.04)`, `gate (windows-2022)` and `browser (ubuntu-24.04)` as required status checks on `main`
+# (repository settings; a status check can only be selected after it has run once).
+name: writer-integration-gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: gate (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    env:
+      SLAI_REQUIRE_INTEGRATION: "1"
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        working-directory: slai
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: The-Outsider-97/SLAI, ref: SLAI-v.2.5, path: slai }
+      - uses: actions/checkout@v4
+        with: { repository: The-Outsider-97/Documaster, path: slai/applications/Documaster }
+      - uses: actions/checkout@v4
+        with: { path: slai/applications/slai_writer }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: slai/applications/slai_writer/requirements.txt }
+
+      - name: Install LibreOffice and poppler (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-writer poppler-utils fonts-dejavu fonts-liberation
+      - name: Install LibreOffice and poppler (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install libreoffice-fresh poppler -y --no-progress
+          $soffice = "C:\Program Files\LibreOffice\program"
+          if (-not (Test-Path "$soffice\soffice.exe")) { throw "LibreOffice was not installed where expected: $soffice" }
+          Add-Content $env:GITHUB_PATH $soffice
+          $poppler = (Get-ChildItem "C:\ProgramData\chocolatey\lib\poppler" -Recurse -Filter pdftoppm.exe | Select-Object -First 1).DirectoryName
+          if (-not $poppler) { throw "poppler's pdftoppm.exe was not found" }
+          Add-Content $env:GITHUB_PATH $poppler
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r applications/slai_writer/requirements.txt pdfplumber python-docx lxml
+
+      - name: Show the tools the gate will use
+        shell: bash
+        run: |
+          python --version
+          soffice --version || true
+          pdftoppm -v || true
+          python -c "import citeproc, pdfplumber, pypdf, docx; print('python readers present')"
+
+      - name: Integration gate (a skipped check fails the job)
+        run: python -m applications.slai_writer.tests.gate
+
+  browser:
+    name: browser (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: slai
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: The-Outsider-97/SLAI, ref: SLAI-v.2.5, path: slai }
+      - uses: actions/checkout@v4
+        with: { repository: The-Outsider-97/Documaster, path: slai/applications/Documaster }
+      - uses: actions/checkout@v4
+        with: { path: slai/applications/slai_writer }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: slai/applications/slai_writer/requirements.txt }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: python -m pip install -r applications/slai_writer/requirements.txt pdfplumber python-docx lxml
+      - name: Install poppler (the browser tests rasterise exported pages)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils fonts-dejavu fonts-liberation
+      - name: Build, type-check, unit tests
+        working-directory: slai/applications/slai_writer
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Browser tests
+        working-directory: slai/applications/slai_writer
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          node tests_e2e/run.mjs
+          for f in tests_e2e/*.mjs; do case "$f" in */harness.mjs|*/run.mjs) continue;; esac; echo "== $f"; node "$f"; done
