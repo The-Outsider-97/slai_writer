@@ -13,6 +13,8 @@ import { ImageTools } from "../imageedit.js";
 import { editShape } from "../shape_ui.js";
 import { ShapeTools } from "../shapetools.js";
 import { shapeOf } from "../shape.js";
+import { StructuredWorkspace } from "../structured_view.js";
+import { structuredOf } from "../structured_data.js";
 import type { Dock, DocCtx, DocUi, Panel, ViewState, ZoomRequest } from "../docctx.js";
 import { externalDialog, saveAsDialog, saveDocument } from "../docsave.js";
 import { Editor } from "../editor.js";
@@ -55,6 +57,7 @@ export async function docScreen(app: App, route: Route): Promise<Screen> {
   document.title = `${state.title} – SLAI Writer`;
 
   let ctx!: DocCtx;
+  let structured!: StructuredWorkspace;
   const dockPanels = new Map<string, Panel>();
   let noteCache: NoteRow[] = [];
   let staleBanner = false;
@@ -105,10 +108,12 @@ export async function docScreen(app: App, route: Route): Promise<Screen> {
     setRendered: (on: boolean) => setRendered(on),
     setPages: (count, options) => setPages(count, options),
     viewState: (): ViewState => viewState(),
+    get structured(): StructuredWorkspace { return structured; },
     toggleHidden(): void { hiddenMode = !hiddenMode; if (hiddenMode) root.dataset["hidden"] = ""; else delete root.dataset["hidden"]; status.el.querySelector<HTMLElement>("button[aria-pressed]")?.setAttribute("aria-pressed", String(hiddenMode)); const label = status.el.querySelector<HTMLElement>("button[aria-pressed] span"); if (label) label.textContent = hiddenMode ? "Reveal" : "Hide"; announce(hiddenMode ? "Everything except the page is hidden. Press Reveal or Escape to show it." : "Revealed."); },
   };
   ctx = { app, ed, sid, ui };
-  const imageTools = new ImageTools(ed, { details: (block) => { void figureDialog(ctx, block); } });
+  structured = new StructuredWorkspace(ctx);
+  const imageTools = new ImageTools(ed, { details: (block) => { if (structuredOf(block)) void structured.open(block.id); else void figureDialog(ctx, block); } });
   const shapeTools = new ShapeTools(ed, (id) => { void editShape(ctx, id); });
 
   const top = buildTopBar(ctx, find, () => nav);
@@ -212,7 +217,7 @@ export async function docScreen(app: App, route: Route): Promise<Screen> {
   ed.page.cornerLeft.appendChild(leftSide.arrow);
   ed.page.cornerRight.appendChild(rightSide.arrow);
   const body = h("div", { class: "doc-body" }, leftSide.el, ed.page.el, rightSide.el);
-  fill(root, top.el, format.el, top.replaceRow, banners, body, status.el, h("div", { class: "reveal-veil", attrs: { "aria-hidden": "true" } }));
+  fill(root, top.el, format.el, top.replaceRow, banners, body, structured.el, status.el, h("div", { class: "reveal-veil", attrs: { "aria-hidden": "true" } }));
 
   /* ---------------------------------------------------------------------------------------------- banners */
   let notesDismissed = false;
@@ -396,6 +401,7 @@ export async function docScreen(app: App, route: Route): Promise<Screen> {
         const block = ed.model.block(e.block);
         if (!block) break;
         if (shapeOf(block)) { void editShape(ctx, block.id); break; }
+        if (structuredOf(block)) { void structured.open(block.id); break; }
         if (e.kind === "embed") ui.showEmbed(e.block);
         else if (e.kind === "equation") void equationDialog(ctx, block);
         else if (e.kind === "figure") void figureDialog(ctx, block);
@@ -509,7 +515,7 @@ export async function docScreen(app: App, route: Route): Promise<Screen> {
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize); window.clearTimeout(resizeTimer);
       rendered?.destroy(); rendered = null;
-      offEditor(); offApp(); uninstall(); imageTools.destroy(); shapeTools.destroy();
+      offEditor(); offApp(); uninstall(); imageTools.destroy(); shapeTools.destroy(); structured.destroy();
       top.dispose(); status.dispose();
       for (const p of dockPanels.values()) p.destroy?.();
       nav.dispose();

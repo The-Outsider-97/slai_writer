@@ -1,6 +1,7 @@
 /** What the editor screen's parts (commands, dialogs, panels) are given: the app, the live editor, and a handful of screen-level actions. */
 import type { App } from "./app.js";
 import type { Editor } from "./editor.js";
+import type { StructuredWorkspace } from "./structured_view.js";
 
 import type { PanelKind } from "./attach.js";
 
@@ -31,6 +32,8 @@ export interface DocUi {
   setPages(count: 1 | 2 | 3 | 4, options?: { book?: boolean }): void;
   /** The view state the status bar and the commands show. */
   viewState(): ViewState;
+  /** The Structured Data workspace (the dock with the four views of a JSON, YAML or Markdown element). */
+  readonly structured: StructuredWorkspace;
 }
 
 export interface ViewState {

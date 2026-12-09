@@ -24,6 +24,7 @@ import { editShape } from "./shape_ui.js";
 import { buildLayoutRibbon } from "./column_ui.js";
 import { buildContentsGroup } from "./toc_ui.js";
 import { buildTableRibbons } from "./table_ui.js";
+import { buildStructuredRibbon } from "./structured_ribbon.js";
 import { bibliographyDialog, removeBibliography, sourceDialog } from "./panels/sources.js";
 import type { Block } from "./types.js";
 import { ago, notice, pickFile } from "./widgets.js";
@@ -414,6 +415,7 @@ export function buildFormatBar(ctx: DocCtx): { el: HTMLElement; update(): void }
     referenceGroup("Illustrations", ribbonButton("Insert Picture", fire("picture"), "image"), ribbonButton("Insert Shape", fire("shape"), "layers")),
     referenceGroup("Tables", ribbonButton("Table", fire("table"), "table"), ribbonButton("Markdown to table", fire("markdown-table"), "table")),
     referenceGroup("Text", ribbonButton("Text Box", fire("textbox"), "paragraph"), ribbonButton("Draw Text Box", fire("textbox-draw"), "pen")),
+    referenceGroup("Data", ribbonButton("Structured data", () => { showTab("structured"); }, "layers")),
     referenceGroup("Header & Footer", ribbonButton("Header", fire("band-header"), "layers"), ribbonButton("Footer", fire("band-footer"), "layers")));
   // Contextual shape formatting uses the same canonical shape_set operation as
   // the full dialog; there is no separate undo, document store, or renderer.
@@ -454,6 +456,8 @@ export function buildFormatBar(ctx: DocCtx): { el: HTMLElement; update(): void }
     referenceGroup("Shape Text", ribbonButton("Edit Shape Text", openShape, "paragraph")),
     referenceGroup("Effects", ribbonButton("Shadows & Effects", openShape, "sparkle")),
     referenceGroup("Arrange", ribbonButton("Arrange & Group", openShape, "layers")));
+  const structuredRibbon = buildStructuredRibbon(ctx, ctx.ui.structured);
+  structuredRibbon.el.hidden = true;
   const bandRibbon = buildBandRibbon(ctx, referenceGroup, ribbonButton);
   bandRibbon.el.hidden = true;
   const textBoxRibbon = buildTextBoxRibbon(ctx, referenceGroup, ribbonButton);
@@ -465,13 +469,14 @@ export function buildFormatBar(ctx: DocCtx): { el: HTMLElement; update(): void }
   const textTab = h("button", { type: "button", class: "ribbon-tab", text: "Text Box", hidden: true, attrs: { role: "tab", "aria-selected": "false" } });
   const bandTab = h("button", { type: "button", class: "ribbon-tab", text: "Header & Footer", hidden: true, attrs: { role: "tab", "aria-selected": "false" } });
   const refsTab = h("button", { type: "button", class: "ribbon-tab", text: "References", attrs: { role: "tab", "aria-selected": "false" } });
+  const structuredTab = h("button", { type: "button", class: "ribbon-tab", text: "Structured Data", attrs: { role: "tab", "aria-selected": "false" } });
   const tableRibbons = buildTableRibbons(ctx);
   const layoutRibbon = buildLayoutRibbon(ctx);
   layoutRibbon.el.hidden = true;
   const layoutTab = h("button", { type: "button", class: "ribbon-tab", text: "Layout", attrs: { role: "tab", "aria-selected": "false" } });
   const designTab = h("button", { type: "button", class: "ribbon-tab", text: "Table Design", hidden: true, attrs: { role: "tab", "aria-selected": "false" } });
   const tableLayoutTab = h("button", { type: "button", class: "ribbon-tab", text: "Table Layout", hidden: true, attrs: { role: "tab", "aria-selected": "false" } });
-  let activeTab: "home" | "references" | "insert" | "layout" | "shape" | "textbox" | "tdesign" | "tlayout" | "band" = "home";
+  let activeTab: "home" | "references" | "insert" | "layout" | "shape" | "textbox" | "tdesign" | "tlayout" | "band" | "structured" = "home";
   let hadShape = false;
   let hadBox = false;
   let hadBand = false;
@@ -490,6 +495,8 @@ export function buildFormatBar(ctx: DocCtx): { el: HTMLElement; update(): void }
     layoutRibbon.el.hidden = which !== "layout"; layoutTab.setAttribute("aria-selected", String(which === "layout"));
     if (which === "layout") layoutRibbon.update();
     if (which === "references") contents.update();
+    structuredRibbon.el.hidden = which !== "structured"; structuredTab.setAttribute("aria-selected", String(which === "structured"));
+    if (which === "structured") structuredRibbon.update();
     designTab.setAttribute("aria-selected", String(which === "tdesign")); tableLayoutTab.setAttribute("aria-selected", String(which === "tlayout"));
     homeTab.setAttribute("aria-selected", String(which === "home"));
     refsTab.setAttribute("aria-selected", String(which === "references"));
@@ -498,6 +505,7 @@ export function buildFormatBar(ctx: DocCtx): { el: HTMLElement; update(): void }
   };
   homeTab.addEventListener("click", () => showTab("home"));
   refsTab.addEventListener("click", () => showTab("references"));
+  structuredTab.addEventListener("click", () => showTab("structured"));
   insertTab.addEventListener("click", () => showTab("insert"));
   layoutTab.addEventListener("click", () => showTab("layout"));
   shapeTab.addEventListener("click", () => showTab("shape"));
@@ -506,7 +514,7 @@ export function buildFormatBar(ctx: DocCtx): { el: HTMLElement; update(): void }
   designTab.addEventListener("click", () => showTab("tdesign"));
   tableLayoutTab.addEventListener("click", () => showTab("tlayout"));
   const el = h("div", { class: "bar writer-ribbon" },
-    h("div", { class: "ribbon-tabs", attrs: { role: "tablist", "aria-label": "Ribbon tabs" } }, homeTab, insertTab, layoutTab, refsTab, bandTab, shapeTab, textTab, designTab, tableLayoutTab), home, illustrations, layoutRibbon.el, refs, shapeRibbon, tableRibbons.design, tableRibbons.layout);
+    h("div", { class: "ribbon-tabs", attrs: { role: "tablist", "aria-label": "Ribbon tabs" } }, homeTab, insertTab, layoutTab, refsTab, structuredTab, bandTab, shapeTab, textTab, designTab, tableLayoutTab), home, illustrations, layoutRibbon.el, refs, structuredRibbon.el, shapeRibbon, tableRibbons.design, tableRibbons.layout);
   showTab("home");
   const GROUPS_KEY = "writer.ribbonGroups.v1";
   const groupRows = [{ id: "font", label: "Font", element: fontGroup }, { id: "paragraph", label: "Paragraph / Alignment", element: paragraphGroup }];
@@ -658,6 +666,7 @@ export function buildFormatBar(ctx: DocCtx): { el: HTMLElement; update(): void }
     }
     const dis = ed.readOnly;
     el.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>("button, select, input").forEach((c) => {
+      if (c.closest(".structured-ribbon")) return;   // the Structured Data ribbon decides its own controls (each says why it cannot act)
       if (c.closest(".textbox-ribbon")) { if (dis) c.disabled = true; return; }   // the text box ribbon decides its own controls (pinned and locked boxes disable some)
       c.disabled = dis;
     });

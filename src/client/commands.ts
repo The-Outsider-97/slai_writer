@@ -22,6 +22,7 @@ import { addTextBox, drawTextBox, insertTextBox } from "./textbox_ui.js";
 import { activeTextBoxId, applyTextBoxAction, changeTextBox, openTextBoxEditor, type TextBoxAction } from "./textbox_edit.js";
 import { textBoxOf } from "./textbox.js";
 import * as T from "./table_actions.js";
+import { importStructured, insertStructured, updateFromFile, schemaDialog } from "./structured_ribbon.js";
 import { insertMultipleDialog, splitCellDialog, tableBordersDialog, tablePropertiesDialog } from "./table_ui.js";
 
 export interface Command {
@@ -127,6 +128,13 @@ export const COMMANDS: Command[] = [
   { id: "textbox-draw", label: "Draw Text Box", group: "Insert", icon: "pen", keywords: "text box textbox draw drag", unavailable: WRITABLE, run: (c) => drawTextBox(c) },
   { id: "textbox-default", label: "Text Box (default size)", group: "Insert", icon: "paragraph", keywords: "text box textbox default quick", unavailable: WRITABLE, run: async (c) => { await addTextBox(c); } },
   { id: "shape", label: "Insert Shape…", group: "Insert", icon: "layers", keywords: "vector rectangle ellipse line star arrow triangle diamond pentagon hexagon cross", unavailable: WRITABLE, run: (c) => insertShape(c) },
+  { id: "structured-json", label: "Insert JSON data…", group: "Insert", icon: "layers", keywords: "structured data json diagram tree schema", unavailable: EDITING, run: (c) => { void insertStructured(c, c.ui.structured, { format: "json" }); } },
+  { id: "structured-yaml", label: "Insert YAML data…", group: "Insert", icon: "layers", keywords: "structured data yaml yml diagram tree", unavailable: EDITING, run: (c) => { void insertStructured(c, c.ui.structured, { format: "yaml" }); } },
+  { id: "structured-markdown", label: "Insert Markdown structure…", group: "Insert", icon: "layers", keywords: "structured data markdown outline diagram", unavailable: EDITING, run: (c) => { void insertStructured(c, c.ui.structured, { format: "markdown" }); } },
+  { id: "structured-import", label: "Import a JSON, YAML or Markdown file as structured data…", group: "Insert", icon: "layers", keywords: "structured data import file json yaml md", unavailable: EDITING, run: (c) => importStructured(c, c.ui.structured) },
+  { id: "structured-open", label: "Open the structured data editor", group: "Insert", icon: "layers", keywords: "structured data edit diagram tree schema source", run: async (c) => { await c.ui.structured.ensure(); } },
+  { id: "structured-update", label: "Update structured data from its file…", group: "Insert", icon: "layers", keywords: "structured data linked update file", unavailable: EDITING, run: (c) => updateFromFile(c, c.ui.structured) },
+  { id: "structured-schema", label: "Structured data schema…", group: "Insert", icon: "layers", keywords: "structured data json schema validate", unavailable: EDITING, run: (c) => schemaDialog(c, c.ui.structured) },
   { id: "picture", label: "Add illustration (picture)…", group: "Insert", icon: "image", keywords: "image photo figure illustration place", shortcut: "Ctrl+D", unavailable: EDITING, run: (c) => pickPicture(c) },
   { id: "equation", label: "Equation (block)…", group: "Insert", icon: "sigma", keywords: "math formula latex", unavailable: EDITING, run: (c) => equationDialog(c) },
   { id: "equation-inline", label: "Equation (inline)…", group: "Insert", icon: "sigma", keywords: "math formula latex", unavailable: needsCaret, run: (c) => equationDialog(c, undefined, true) },
