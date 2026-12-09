@@ -226,7 +226,7 @@ export class Editor {
             showMargins: true, showGuides: prefs.show_guides, showRulers: prefs.show_rulers, unit: prefs.units === "in" ? "in" : "mm",
         });
         // A margin, header or footer line (or its ruler handle) that has the focus keeps it: putting the caret back would take it away.
-        if (!onLine)
+        if (!onLine && !this.focusInDock())
             this.restoreSelection(saved);
         if (this.selectedBlock)
             this.els.get(this.selectedBlock)?.setAttribute("data-selected", "");
@@ -342,7 +342,8 @@ export class Editor {
             const changed = this.page.reflow();
             if (changed)
                 this.page.redecorate();
-            this.restoreSelection(saved);
+            if (!this.focusInDock())
+                this.restoreSelection(saved);
             if (changed && at?.isConnected) {
                 const drift = at.getBoundingClientRect().top - before;
                 if (Math.abs(drift) > 1)
@@ -391,6 +392,8 @@ export class Editor {
         return { start, end, collapsed: s.isCollapsed };
     }
     saveSelection() { return this.readSelection(); }
+    /** The structured-data editor under the page has the keyboard. Putting the page's caret back (after a layout, a preference change) would pull focus out of it. */
+    focusInDock() { return document.activeElement instanceof Element && document.activeElement.closest(".sd-dock") !== null; }
     restoreSelection(sel) {
         if (!sel)
             return;
