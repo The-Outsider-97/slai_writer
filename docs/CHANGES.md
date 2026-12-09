@@ -1,5 +1,18 @@
 # Change summary
 
+## Structured data: JSON, YAML, Markdown (2026-12-09)
+
+Design, ADR, user guide, references, benchmarks and limits: `STRUCTURED_DATA.md`.
+
+* **Server:** `structured/` (model, JSON/YAML/Markdown adapters, source-preserving edit service, validation and Markdown profiles, tidy-tree and layered layout, SVG/PNG/PDF
+  rendering), `structured_service.py`, `structured_ops.py` (`structured_insert`, `structured_set`), `structured_assist.py` (existing assistant, same review and undo),
+  `api/routes/structured.py` (7 routes, see `API.md`).
+* **Client:** `src/client/structured_data.ts`, `structured_view.ts`, `structured_ribbon.ts`; "Structured Data" ribbon tab and Insert → Data group.
+* **Fixes found while measuring:** layered layout no longer rebuilds position tables per pair (400 definitions: 48 s → 2 s); collapsing a box only removes boxes (it used to
+  respend the freed box budget elsewhere); the page picture is an 80-box overview with its scale bounded by side as well as area (a large document no longer shows the
+  "Too large to preview" placeholder).
+* **Tests:** `tests/test_structured_*.py`, `tests_ts/structured.test.ts`, `tests_e2e/structured.mjs`; benchmarks: `benchmarks/structured_bench.py`.
+
 ## Advanced ToC, table fidelity, header/footer shapes, multi-page panels (2026-11-17)
 
 Full report, root causes, verification and limits: `ADVANCED_TOC_TABLES_BANDS_PANELS.md`.

@@ -93,6 +93,18 @@ Every route is under `/api`, loopback only, requires the session cookie and (for
 | POST | `/api/docs/{sid}/replace` | `doc_replace` |
 | GET | `/api/docs/{sid}/outline` | `doc_outline` |
 
+## api/routes/structured.py
+
+| Method | Path | Handler |
+|---|---|---|
+| GET | `/api/structured/profiles` | `profiles` |
+| GET | `/api/docs/{sid}/structured/{block}` | `view` |
+| GET | `/api/docs/{sid}/structured/{block}/node` | `node` |
+| GET | `/api/docs/{sid}/structured/{block}/export` | `export` |
+| POST | `/api/docs/{sid}/structured/{block}/check` | `check` |
+| GET | `/api/docs/{sid}/structured/{block}/inferred-schema` | `inferred` |
+| POST | `/api/docs/{sid}/structured/preview` | `preview` |
+
 ## api/routes/tools.py
 
 | Method | Path | Handler |

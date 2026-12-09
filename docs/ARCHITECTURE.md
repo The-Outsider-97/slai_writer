@@ -251,6 +251,13 @@ motion and text scaling are honoured; the "contrast" theme raises contrast of pa
 * **Panels between pages.** `src/client/panel_layout.ts` is pure arithmetic (which panels conflict, how wide a seam must be); `attach.ts` applies it and `PageView.setSeams`/`holding`
   (`page.ts`) keep the pinned page where it is and let the others glide (transform: no layout change, no repagination). A seam holds one panel; nothing is hidden with z-index.
 
+## 13. Structured data (JSON, YAML, Markdown)
+
+One authoritative source text per element, one derived model (`structured/model.py`), four views, source-preserving transactional edits
+(`structured/edit.py`), deterministic layout (`structured/layout.py`) and one primitive list painted as SVG, PNG or PDF (`structured/render.py`). The element is a figure
+block carrying `slai.writer.structured`; it is changed only through the `structured_insert` / `structured_set` operations, so undo, collaboration, save and export are the
+ordinary ones. Details, decisions and limits: `STRUCTURED_DATA.md`.
+
 ## 12. Directory map
 
 ```
