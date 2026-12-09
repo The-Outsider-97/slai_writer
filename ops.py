@@ -46,7 +46,7 @@ from .opcore import (  # noqa: F401 - the kernel's names stay importable from he
     handler,
     LABELS,
 )
-from . import tableops, columns, book, bands, hrule  # noqa: F401 - importing them registers the table, column, Scripture, margin and horizontal-rule operations
+from . import tableops, columns, book, bands, hrule, structured_ops  # noqa: F401 - importing them registers the table, column, Scripture, margin and horizontal-rule operations
 from .columns import _read_layouts, group_members, inherit, reconcile, validate_document
 from .shape_validation import SHAPE_KEY, validate_shape
 from .tableops import cell_of, validate_table_extensions
@@ -932,6 +932,8 @@ def apply_operation(doc: dict[str, Any], op: dict[str, Any]) -> tuple[Undo, dict
                 validate_table_extensions(item, doc)
             if hrule.RULE_KEY in item.get("extensions", {}):
                 hrule.check_block(item)
+            if structured_ops.STRUCT_KEY in item.get("extensions", {}):
+                structured_ops.check_block(item)
             if SHAPE_KEY not in item.get("extensions", {}):
                 continue
             if item["type"] != "paragraph" or item["text"]:

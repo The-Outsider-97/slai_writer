@@ -14,6 +14,11 @@ pypdf<7.2             # tested with 6.17.0 and 7.1.0 : PDF preflight (page count
 fonttools             # tested with 4.68.0 : reads the installed fonts' names for the font menu (SLAI src/utils/doc/_font_catalog.py)
 citeproc-py>=0.11.1   # APA 7 CSL citation processor; bundled assets/csl/apa.csl provides the offline style
 #
+# Structured data (JSON, YAML and Markdown diagrams, trees, schemas and source editing). Writer says exactly what is missing when one is absent:
+ruamel.yaml           # tested with 0.19.1 : YAML 1.2 composer (anchors, tags, ranges). Only the composer is used: it never constructs objects from tags
+markdown-it-py        # tested with 4.3.0  : CommonMark 0.31.2 parser with block line ranges (tables and strikethrough enabled)
+jsonschema>=4.18      # tested with 4.26.0 : JSON Schema Draft 2020-12 validation; remote references are refused by Writer, never fetched
+#
 # Not on PyPI, part of the SLAI checkout:
 #   applications/Documaster   DOCX/ODT/RTF/HTML/Markdown/PDF import and export
 #   src/agents/language       spell checker, grammar and the AI Assistant (used only when the person switches AI on)

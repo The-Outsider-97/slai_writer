@@ -68,6 +68,7 @@ class Tracker:
         self.index = {b["id"]: b for b in doc["blocks"]}
         self.touched: set[str] = set()
         self.structural = False
+        self.assets: dict[str, Any] = {}              # pictures an operation made (id -> SLDC Asset); the session adds them to the package
 
     # blocks ---------------------------------------------------------------------------------------------------------
     def peek(self, block_id: Any) -> dict[str, Any]:
@@ -272,5 +273,5 @@ LABELS = {
     "table_layout": "table layout", "table_style": "table style", "table_borders": "table borders", "table_style_define": "table style", "caption": "caption", "figure_set": "picture", "shape_set": "shape", "equation_set": "equation",
     "meta": "document details", "page_setup": "page setup", "section_break": "section break", "style_define": "style",
     "reference_put": "citation or footnote", "reference_delete": "remove citation", "embed_put": "EMBED", "embed_delete": "remove EMBED",
-    "ext_set": "page settings", "batch": "edit",
+    "ext_set": "page settings", "batch": "edit", "structured_insert": "insert structured data", "structured_set": "structured data",
 }

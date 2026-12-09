@@ -110,6 +110,13 @@ class DocumentSession:
                 self.readonly_reason = "This document has an invalid or unsupported vector shape and was opened read-only."
                 self.notices.append(f"Shape data in {block.get('id', '?')} was preserved but cannot be edited: {str(exc)[:160]}")
                 break
+        for block in package.document["blocks"]:
+            if not O.structured_ops.is_structured(block):
+                continue
+            try:
+                O.structured_ops.check_block(block)
+            except BadRequest as exc:
+                self.notices.append(f"Structured data in {block.get('id', '?')} was preserved but cannot be edited: {str(exc)[:160]}")
         self.origin = origin or {}                      # e.g. {"kind": "recovery", "path": ...} or {"kind": "snapshot", "id": ...}
         self.lock = threading.RLock()
         self.version = 0
@@ -254,11 +261,13 @@ class DocumentSession:
             self._leave_signed_revision()
             before_keys = set()
             undo, result, tracker = O.apply_operation(self.doc, op)
+            for asset in tracker.assets.values():                  # pictures made by the operation (a structured-data element)
+                self.pkg.assets.setdefault(asset.id, asset)
             if undo.empty:
                 return self._patch(undo, result, tracker, changed=False)
             if tracker.structural or op["op"] in ("page_setup", "meta", "style_define", "reference_put", "reference_delete", "embed_put",
                                                   "embed_delete", "section_break", "inline_object", "span", "figure_set", "shape_set", "equation_set",
-                                                  "batch", "table_edit", "ext_set", "block_set", "rule_insert", "rule_set"):
+                                                  "batch", "table_edit", "ext_set", "block_set", "rule_insert", "rule_set", "structured_insert", "structured_set"):
                 try:
                     sldc().validate_sldc(self.doc)
                 except sldc().SLDCError as exc:

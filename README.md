@@ -122,6 +122,14 @@ If Writer already exists in that folder, do not clone it again. To rebuild the c
 
 Unconnected integrations are reported in the application. They are not a reason to relocate Writer or install every SLAI dependency by default.
 
+## Structured data (JSON, YAML, Markdown)
+
+The **Structured Data** ribbon tab inserts a JSON, YAML or Markdown source as a document element and shows it as a node diagram (default), a tree, a schema diagram or
+the source text. The views are four renderings of one parse; your text is never rewritten except where you edit, and invalid text keeps the last valid picture. The
+element is saved in `.sldc`, stays editable after reopening, and exports to SVG, PNG, PDF or the original file. Design, decision record, user guide, literature,
+benchmarks and known limits: [`docs/STRUCTURED_DATA.md`](docs/STRUCTURED_DATA.md). It uses the packages already in `requirements.txt` (`ruamel.yaml`, `markdown-it-py`,
+`jsonschema`, `Pillow`, `reportlab`) and needs no network access.
+
 ## Where files are saved
 
 - **Documents:** `Documents/SLAI Writer` by default (or the configured library directory).

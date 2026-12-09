@@ -26,10 +26,12 @@ import time
 import types
 from typing import Any
 
-from ..tools.errors import BadRequest, DependencyMissing, Forbidden, NotFound
+from ..tools.errors import BadRequest, Conflict, DependencyMissing, Forbidden, NotFound
 from .proofing import Proofreader, split_language
 from .session import DocumentSession
 from .textmodel import OBJ
+from . import structured_assist as SA
+from . import structured_service as SV
 
 TASKS = {
     "shorten": "Shorten the passage while keeping its meaning and every citation marker.",
@@ -343,6 +345,14 @@ class Assist:
             doc_blocks = session.doc["blocks"]
             index = {b["id"]: i for i, b in enumerate(doc_blocks)}
             text_types = ("paragraph", "heading", "list_item", "quote")
+            if kind == "structured":                       # the source of one structured-data element
+                block = scope.get("block")
+                if block not in index or SV.STRUCT_KEY not in (doc_blocks[index[block]].get("extensions") or {}):
+                    raise BadRequest("Choose a structured-data element.")
+                try:
+                    return [SA.scope_block(doc_blocks[index[block]])]
+                except SV.StructuredError as exc:
+                    raise BadRequest(str(exc)) from exc
             if kind == "selection":
                 block = scope.get("block")
                 if block not in index or doc_blocks[index[block]]["type"] not in text_types:
@@ -385,6 +395,8 @@ class Assist:
             raise BadRequest("Describe what you want the assistant to do.")
         if len(directive) > 600:
             raise BadRequest("Keep the instruction under 600 characters.")
+        if scope.get("kind") == "structured" and task != "custom":
+            raise BadRequest("For structured data, describe the change you want in your own words.")
         blocks = self._scope_blocks(session, scope)
         if not blocks:
             raise BadRequest("There is no text in that scope.")
@@ -433,7 +445,7 @@ class Assist:
             for block in blocks:
                 if job["cancel"]:
                     return
-                prompt = self._prompt(directive, block["text"])
+                prompt = SA.prompt(directive, block["structured"], block["text"]) if block.get("structured") else self._prompt(directive, block["text"])
                 try:
                     reply = gateway.call("language", lambda a, p=prompt: a.generate_text(p, max_length=max(64, int(len(block["text"]) * 1.6))), 90)
                 except Exception as exc:  # noqa: BLE001
@@ -495,6 +507,24 @@ class Assist:
         for item in results:
             block, reply = item["block"], item["reply"]
             original = block["text"]
+            if block.get("structured"):
+                real = live.get(block["id"])
+                try:
+                    ext = SV.validate_ext(real["extensions"][SV.STRUCT_KEY]) if real is not None and SV.STRUCT_KEY in (real.get("extensions") or {}) else None
+                except SV.StructuredError:
+                    ext = None
+                if ext is None or ext["source"]["text"] != original:
+                    notes.append("The data changed while the assistant was working; its suggestion was dropped.")
+                    continue
+                text, why = SA.vet(ext, original, reply)
+                notes.extend(why)
+                if text is None or text == original:
+                    continue
+                for h in SA.line_hunks(original, text):
+                    hunks.append({"id": secrets.token_urlsafe(6), "block": block["id"], "start": h["start"], "end": h["end"], "original": h["original"],
+                                  "replacement": h["replacement"], "status": "pending", "unverified": SA.additions(original, h["replacement"]),
+                                  "label": "AI-suggested", "structured": True})
+                continue
             reply = PASSAGE.sub("", reply).strip().replace("[object]", OBJ)
             real = live.get(block["id"])
             if real is None or real["text"][block["start"]:block["end"]] != original:
@@ -562,7 +592,21 @@ class Assist:
                 raise BadRequest("This change adds numbers, links or quotations that were not in your text. Check them and confirm them first.",
                                  details={"hunk": h["id"], "additions": h["unverified"]})
         ops = []
-        for h in sorted(chosen, key=lambda x: (x["block"], -x["start"])):
+        for block_id in sorted({h["block"] for h in chosen if h.get("structured")}):
+            with session.lock:
+                block = next((b for b in session.doc["blocks"] if b["id"] == block_id), None)
+                ext = SV.validate_ext(block["extensions"][SV.STRUCT_KEY]) if block is not None and SV.STRUCT_KEY in (block.get("extensions") or {}) else None
+            if ext is None:
+                raise BadRequest("That data element no longer exists.")
+            try:
+                new_text = SA.apply_hunks(ext["source"]["text"], [h for h in chosen if h["block"] == block_id and h.get("structured")])
+                vetted, why = SA.vet(ext, ext["source"]["text"], new_text)
+            except SV.StructuredError as exc:
+                raise (Conflict if exc.code == "stale_suggestion" else BadRequest)(str(exc)) from exc
+            if vetted is None:
+                raise BadRequest("These changes together would not leave valid data. " + " ".join(why) + " Accept all of the changes, or none.")
+            ops.append(SA.op_for(block_id, new_text))
+        for h in sorted((x for x in chosen if not x.get("structured")), key=lambda x: (x["block"], -x["start"])):
             ops.append({"op": "text", "block": h["block"], "start": h["start"], "end": h["end"], "insert": h["replacement"], "expect": h["original"]})
         with session.lock:
             result = session.apply({"op": "batch", "ops": ops, "label": "AI suggestion"}, None)
