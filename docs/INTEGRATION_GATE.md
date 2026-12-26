@@ -40,11 +40,22 @@ only known when they are opened by software that did not write them. That is wha
 
 ## The mandatory CI environment
 
-`ci/writer-integration-gate.yml` is the job that makes the gate mandatory. Copy it to `.github/workflows/` at the SLAI repository root and make the `gate`
-jobs required status checks on the protected branches. It runs `python -m applications.slai_writer.tests.gate` with `SLAI_REQUIRE_INTEGRATION=1` on **Ubuntu
-and Windows**, after installing LibreOffice, poppler, `pdfplumber`, `python-docx`, `pypdf` and `citeproc-py`, so a skipped check on either system fails the
-job. A second job builds the client, type-checks, runs the unit tests and every browser suite. **This workflow has not been run**: there is no CI in the build
-environment, so it is unproven until its first run (package names for LibreOffice and poppler on the Windows runner in particular).
+`.github/workflows/writer-integration-gate.yml` checks SLAI, Documaster and Writer out in the layout Writer needs and runs the gate with `SLAI_REQUIRE_INTEGRATION=1`
+on **Ubuntu and Windows**, and the client build, unit tests and every browser suite on Ubuntu. Each run tests one or both of:
+
+| Lane | What it tests |
+|---|---|
+| `release` | exactly the commits and tools in `ci/release-pins.json` (SLAI, Documaster, Python, Node, LibreOffice, poppler, Playwright, axe-core) and the packages in `ci/constraints-release.txt`. `ci/record.py` fails the job when the interpreter, LibreOffice, a checkout or any installed package is something else |
+| `latest` | the current heads of the maintained branches with current packages and tools |
+
+The actions are pinned to commits. Every job uploads a manifest of what it used. The last job, `integration-gate`, fails unless every other job succeeded; make it a required
+check on `main` (repository settings). **What the YAML says is not evidence that a run passed or that the branch is protected**: look at the run and at the settings.
+
+Limits: Ubuntu's archive carries one LibreOffice version at a time, and old Windows installers are taken offline, so when either moves on the `release` lane fails with the version
+it found and the pin has to be moved on purpose. The browser suites themselves do not need LibreOffice (all 23 passed with it hidden, 2026-12-24); the job installs it so that the
+Export menu offers and runs the same formats as the gate.
+
+Order for a release: push SLAI, push Documaster, push Writer, get a green `latest` lane, move the pins to those commits, get a green `release` lane.
 
 ## Platforms
 

@@ -3,6 +3,7 @@ preferences file, SLAI lookup) come from ``applications.tools``; only what is sp
 from __future__ import annotations
 
 import argparse
+import hashlib
 import logging
 import secrets
 import sys
@@ -14,11 +15,11 @@ from typing import Any
 
 from ...tools import slai
 from ...tools.config import Field, load_section
-from ...tools.errors import AppError
+from ...tools.errors import AppError, LimitExceeded, classify_oserror
 from ...tools.server import Identity, LocalServer, Request, ServerOptions, add_server_arguments, refuse_remote_host, serve
-from ...tools.storage import Prefs, default_data_dir
+from ...tools.storage import Prefs, atomic_write, atomic_write_text, default_data_dir, file_lock
 from ...tools.validation import utc_now
-from .. import __version__, picker
+from .. import __version__, comms, picker
 from ..preferences import BUILTIN_CURSORS, CURSOR_KINDS, CURSOR_PATTERN, PREF_DEFAULTS, PREF_SCHEMA  # noqa: F401 - part of this module's public names
 from .. import export as exporter
 from ..academic import Academic
@@ -101,15 +102,22 @@ def default_library_root(settings: Settings) -> Path:
 
 class Health:
     """What the background housekeeping (recovery files, autosave, account clean-up) has done, so that a persistent fault is visible
-    in the log, in ``capabilities()`` and as a notice, and is never swallowed. The loop stays alive whatever a task raises."""
+    in the log, in ``capabilities()`` and as a notice, and is never swallowed. The loop stays alive whatever a task raises.
+
+    At most ``MAX_ENTRIES`` detailed entries are kept. Live documents need fewer (two per open document), and ``retain`` drops those of
+    closed ones. Should the limit still be reached, the entry that has been quiet longest is folded into an overflow record, never the
+    one that is failing now, so its count keeps rising and autosave can still back off and stop."""
 
     DEGRADED_AFTER = 3          # consecutive failures of one task (per document) before it is reported as degraded
     MAX_ENTRIES = 64
+    OVERFLOW_VISIBLE_SECONDS = 900      # how long a degraded entry that had to be dropped keeps the status degraded
 
     def __init__(self, clock=time.time) -> None:
         self._clock = clock
         self._lock = threading.Lock()
-        self._entries: dict[tuple[str, str], dict[str, Any]] = {}
+        self._entries: dict[tuple[str, str], dict[str, Any]] = {}       # ordered: least recently failed first
+        self._totals: dict[str, int] = {}
+        self._overflow: dict[str, Any] = {"dropped": 0, "degraded": 0, "task": "", "error": "", "degraded_at": None}
 
     def ok(self, task: str, subject: str = "") -> None:
         with self._lock:
@@ -124,18 +132,37 @@ class Health:
         """Record a failure (and log it with its traceback the first time and whenever the count reaches a multiple of 10); return the
         number of consecutive failures of this task."""
         with self._lock:
-            entry = self._entries.setdefault((task, subject), {"task": task, "subject": subject, "failures": 0, "consecutive": 0, "last_ok": None})
+            key = (task, subject)
+            entry = self._entries.pop(key, None) or {"task": task, "subject": subject, "failures": 0, "consecutive": 0, "last_ok": None}
+            self._entries[key] = entry
             entry["failures"] += 1
             entry["consecutive"] += 1
             entry["error"] = f"{type(exc).__name__}: {exc}"[:300]
             entry["last_error_at"] = self._clock()
             count = entry["consecutive"]
-            if len(self._entries) > self.MAX_ENTRIES:
-                for key in [k for k, v in self._entries.items() if k[1] and v["consecutive"] < self.DEGRADED_AFTER][: len(self._entries) - self.MAX_ENTRIES]:
-                    del self._entries[key]
+            self._totals[task] = self._totals.get(task, 0) + 1
+            while len(self._entries) > self.MAX_ENTRIES:
+                self._drop_one(keep=key)
         if count == 1 or count % 10 == 0:
             LOG.warning("Writer housekeeping task %r%s failed (%d in a row): %s", task, f" for {subject}" if subject else "", count, exc, exc_info=exc)
         return count
+
+    def _drop_one(self, keep: tuple[str, str]) -> None:
+        """Fold one per-document entry into the overflow record (the caller holds the lock): a quiet, not yet degraded one if there is one."""
+        droppable = [k for k in self._entries if k[1] and k != keep]
+        if not droppable:                         # only reachable with a limit smaller than the number of tasks
+            droppable = [next(k for k in self._entries if k != keep)]
+        victim = next((k for k in droppable if self._entries[k]["consecutive"] < self.DEGRADED_AFTER), droppable[0])
+        entry = self._entries.pop(victim)
+        self._overflow["dropped"] += 1
+        if entry["consecutive"] >= self.DEGRADED_AFTER:
+            self._overflow.update(degraded=self._overflow["degraded"] + 1, task=entry["task"], error=entry["error"], degraded_at=self._clock())
+
+    def retain(self, subjects: set[str]) -> None:
+        """Forget the per-document entries of documents that are no longer open. The totals keep their failures."""
+        with self._lock:
+            for key in [k for k in self._entries if k[1] and k[1] not in subjects]:
+                del self._entries[key]
 
     def consecutive(self, task: str, subject: str = "") -> int:
         with self._lock:
@@ -145,11 +172,18 @@ class Health:
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             failing = [dict(e) for e in self._entries.values() if e["consecutive"]]
-        degraded = [e for e in failing if e["consecutive"] >= self.DEGRADED_AFTER]
-        return {"status": "degraded" if degraded else ("warning" if failing else "ok"), "failing": failing}
+            totals, overflow = dict(self._totals), dict(self._overflow)
+            at = overflow.pop("degraded_at")
+            overflow["active"] = at is not None and self._clock() - at < self.OVERFLOW_VISIBLE_SECONDS
+        degraded = overflow["active"] or any(e["consecutive"] >= self.DEGRADED_AFTER for e in failing)
+        return {"status": "degraded" if degraded else ("warning" if failing else "ok"), "failing": failing, "totals": totals, "overflow": overflow}
 
     def degraded(self) -> list[dict[str, Any]]:
-        return [e for e in self.snapshot()["failing"] if e["consecutive"] >= self.DEGRADED_AFTER]
+        state = self.snapshot()
+        found = [e for e in state["failing"] if e["consecutive"] >= self.DEGRADED_AFTER]
+        if not found and state["overflow"]["active"]:
+            found.append({"task": state["overflow"]["task"], "subject": "", "error": state["overflow"]["error"], "consecutive": self.DEGRADED_AFTER})
+        return found
 
 
 class WriterApp:
@@ -187,29 +221,66 @@ class WriterApp:
         return {**PREF_DEFAULTS, **self.prefs.snapshot()}
 
     # ---- the person's own words, kept across documents (a document's own dictionary lives in the document)
-    def user_dictionary(self) -> list[str]:
-        path = self.settings.data_dir / "user_dictionary.txt"
+    MAX_USER_WORDS = 5000
+    _dictionary_lock = threading.Lock()          # one per process: the read-modify-write below must not interleave between requests
+
+    @staticmethod
+    def _parse_dictionary(raw: bytes) -> tuple[list[str], list[str], bool]:
+        """``(words, comment lines, damaged)``. Bytes that are not UTF-8 spoil only the lines they are on."""
+        try:
+            content, damaged = raw.decode("utf-8-sig"), False           # -sig: Windows editors may add a byte order mark
+        except UnicodeDecodeError:
+            content, damaged = raw.decode("utf-8-sig", errors="replace"), True
+        lines = [line.strip() for line in content.splitlines()]
+        words = [w for w in lines if w and not w.startswith("#") and "\ufffd" not in w]
+        return words, [w for w in lines if w.startswith("#")], damaged
+
+    @staticmethod
+    def _dictionary_path(data_dir: Path, profile: str) -> Path:
+        """Each account has its own words; people who are not signed in share the guest dictionary."""
+        if profile == "guest":
+            return data_dir / "user_dictionary.txt"
+        return data_dir / "user_dictionaries" / f"{hashlib.sha256(profile.encode('utf-8')).hexdigest()[:32]}.txt"
+
+    def user_dictionary(self, profile: str = "guest") -> list[str]:
+        path = WriterApp._dictionary_path(self.settings.data_dir, profile)
+        if profile != "guest" and not path.is_file():
+            # Before accounts had their own file, every word went into the shared one: an account keeps seeing those words until
+            # it adds its first own word, which copies them into its file.
+            path = WriterApp._dictionary_path(self.settings.data_dir, "guest")
+        cache = self.__dict__.setdefault("_user_words", {})
+        cached = cache.get(path)
         try:
             stamp = path.stat().st_mtime_ns
-        except OSError:
+            if cached is None or cached[0] != stamp:
+                cache[path] = cached = (stamp, WriterApp._parse_dictionary(path.read_bytes())[0][: WriterApp.MAX_USER_WORDS])
+        except FileNotFoundError:
             return []
-        cached = getattr(self, "_user_words", None)
-        if cached is None or cached[0] != stamp:
-            try:
-                words = [w for w in (line.strip() for line in path.read_text(encoding="utf-8").splitlines()) if w and not w.startswith("#")][:5000]
-            except OSError:
-                words = []
-            self._user_words = cached = (stamp, words)
+        except OSError as exc:                   # not cached, so the next check reads the file again
+            logging.getLogger("slai.writer.dictionary").warning("Your dictionary could not be read: %s", exc)
+            return list(cached[1]) if cached else []
         return list(cached[1])
 
-    def add_user_word(self, word: str) -> list[str]:
-        words = sorted({*self.user_dictionary(), word})[:5000]
-        path = self.settings.data_dir / "user_dictionary.txt"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text("\n".join(words) + "\n", encoding="utf-8")
-        tmp.replace(path)
-        self._user_words = None
+    def add_user_word(self, word: str, profile: str = "guest") -> list[str]:
+        path = WriterApp._dictionary_path(self.settings.data_dir, profile)
+        with WriterApp._dictionary_lock, file_lock(path.with_name(path.name + ".lock")):
+            raw = b""
+            for source in (path, WriterApp._dictionary_path(self.settings.data_dir, "guest")):
+                try:
+                    raw = source.read_bytes()
+                    break
+                except FileNotFoundError:
+                    continue
+                except OSError as exc:           # writing now would replace the words we could not read
+                    raise classify_oserror(exc, "read your dictionary") from exc
+            words, comments, damaged = WriterApp._parse_dictionary(raw)
+            if word not in words and len(words) >= WriterApp.MAX_USER_WORDS:
+                raise LimitExceeded(f"Your dictionary is full ({WriterApp.MAX_USER_WORDS} words).")
+            if damaged:                          # keep the original bytes before rewriting the file
+                atomic_write(path.with_name(f"{path.stem}.damaged-{time.time_ns()}.txt"), raw)
+            words = sorted({*words, word})
+            atomic_write_text(path, "\n".join([*comments, *words]) + "\n")
+            self.__dict__.setdefault("_user_words", {}).pop(path, None)
         return words
 
     def profile_of(self, req: Request) -> tuple[str, dict[str, Any] | None]:
@@ -300,11 +371,13 @@ class WriterApp:
     def tick(self, now: float | None = None) -> None:
         now = now or time.time()
         prefs = self.preferences()
-        for session in self.sessions.all():
+        sessions = self.sessions.all()
+        self.health.retain({self._subject(s) for s in sessions})
+        for session in sessions:
             if not session.dirty or session.last_edit is None:
                 continue
             idle = now - session.last_edit
-            subject = str(getattr(session, "doc_id", "") or id(session))
+            subject = self._subject(session)
             if idle >= self.settings.recovery_seconds and session.recovery_dirty:
                 try:
                     session.write_recovery()
@@ -331,6 +404,10 @@ class WriterApp:
                     except Exception as exc:  # noqa: BLE001
                         self._autosave_failed(session, exc, subject, now)
 
+    @staticmethod
+    def _subject(session: Any) -> str:
+        return str(getattr(session, "doc_id", "") or id(session))
+
     def _autosave_failed(self, session: Any, exc: BaseException, subject: str, now: float) -> None:
         """Retry an autosave that failed with a growing delay; after a few failures in a row stop trying and tell the person."""
         count = self.health.failed("autosave", exc, subject)
@@ -348,7 +425,7 @@ class WriterApp:
                 if session.dirty:
                     session.write_recovery()
             except Exception as exc:  # noqa: BLE001 - closing must finish, but a lost recovery copy is reported
-                self.health.failed("recovery", exc, str(getattr(session, "doc_id", "") or id(session)))
+                self.health.failed("recovery", exc, self._subject(session))
         self.assist.close()
         self.docmaster.close()
         self.store.close()
@@ -394,6 +471,12 @@ def main(argv: list[str] | None = None) -> int:
     if refuse_remote_host(args.host, TITLE, "your documents"):
         return 2
     root = slai.activate(slai.find_slai_root(args.slai_root))
+    try:                                              # before Writer serves a request or loads an agent
+        host, communication_notice = comms.start()
+    except Exception as exc:  # noqa: BLE001 - only ``required`` mode raises: then Writer does not start unprotected
+        print(f"{TITLE} could not start: protected communication is required but not available ({exc}).", file=sys.stderr)
+        return 1
+
     try:
         settings = load_settings(args.config, args.data_dir, args.port, args.plans)
         client_dir = Path(args.client_dir) if args.client_dir else HERE / "dist"
@@ -418,8 +501,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"notice: the automatic backup was skipped ({getattr(exc, 'message', exc)})", file=sys.stderr)
         made = None
     app.start_housekeeping()
-    notes = [n["text"] for n in app.notices()] + ([f"Database backed up to {made}"] if made else [])
+
+    def close() -> None:
+        app.close()                      # agents are shut down here, before their endpoints are removed
+        if host is not None:
+            host.stop()
+
+    notes = [n["text"] for n in app.notices()] + ([communication_notice] if communication_notice else []) + ([f"Database backed up to {made}"] if made else [])
     details = [("Data", str(settings.data_dir)), ("Library", str(app.library)), ("SLAI", str(root) if root else "not found"),
                ("Config", str(settings.config_path))]
     return serve(server, title=TITLE, version=__version__, url=f"http://127.0.0.1:{server.port}/?token={token}", details=details,
-                 notes=notes, open_browser=not args.no_browser, on_close=app.close)
+                 notes=notes, open_browser=not args.no_browser, on_close=close)

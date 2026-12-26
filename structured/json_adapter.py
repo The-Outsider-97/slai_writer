@@ -23,6 +23,7 @@ _STRING = re.compile(r'"[^"\\\x00-\x1f]*(?:\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})[^"\
 _LONE_SURROGATE = re.compile(r"\\u[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F][0-9a-fA-F]{2})|(?<!\\u[dD][89abAB][0-9a-fA-F]{2})\\u[dD][c-fC-F][0-9a-fA-F]{2}")
 _ATOMS = {"t": ("true", "boolean"), "f": ("false", "boolean"), "n": ("null", "null")}
 MAX_SAFE_INTEGER = 2 ** 53
+LONG_INTEGER = 4_000                      # digits; Python refuses to convert more than 4,300 to an int
 
 
 def _bad_string(src: str, p: int) -> tuple[int, str, str]:
@@ -171,7 +172,10 @@ def parse_json(source: str, limits: Limits = DEFAULT_LIMITS, first_id: int = 1) 
             finished = new("number", p, end)
             lexeme = source[p:end]
             if "." not in lexeme and "e" not in lexeme and "E" not in lexeme:
-                if abs(int(lexeme)) > MAX_SAFE_INTEGER:
+                if len(lexeme.lstrip("-")) > LONG_INTEGER:
+                    notes.append(("warning", "json.number_range", f"This integer has more than {LONG_INTEGER:,} digits. Writer keeps the exact text; "
+                                  "schema validation reads it as too large to hold.", p, end, finished.id, ""))
+                elif abs(int(lexeme)) > MAX_SAFE_INTEGER:
                     notes.append(("info", "json.integer_precision", "This integer is outside ±2⁵³; parsers that read numbers as IEEE 754 "
                                   "doubles (JavaScript, for one) will round it. Writer keeps the exact text.", p, end, finished.id, ""))
             else:
@@ -245,7 +249,7 @@ def decode_scalar(model: Model, node: Node, exact: bool = False) -> Any:
     if node.kind == "string":
         return json.loads(text)
     if node.kind == "number":
-        if not any(c in text for c in ".eE"):
+        if not any(c in text for c in ".eE") and len(text.lstrip("-")) <= LONG_INTEGER:
             return int(text)
         value = float(text)
         if exact:

@@ -23,7 +23,7 @@ import uuid
 from typing import Any
 
 from ..tools.errors import BadRequest, Conflict, DependencyMissing, Forbidden, NotFound
-from .session import DocumentSession, block_plain
+from .session import DocumentSession, block_plain, exclusive
 
 KIND = re.compile(r"^[a-z][a-z0-9_.-]{1,63}$")
 MAX_OUTPUT = 4000
@@ -197,6 +197,7 @@ class Embeds:
         raise DependencyMissing("Requesting access needs a shared workspace, which this installation does not have.",
                                 hint="Ask the owner to share a copy without the locked source, or sign in as the owner (Verify identity).")
 
+    @exclusive
     def lock(self, session: DocumentSession, embed_id: str, label: str, summary: str) -> dict[str, Any]:
         self._decl(session, embed_id)
         if session.role() != "owner":
@@ -205,6 +206,7 @@ class Embeds:
         locks[embed_id] = {"requires": "owner", "label": (label or "Locked component")[:80], "summary": (summary or "")[:500]}
         return session.apply({"op": "ext_set", "values": {"locks": locks}}, None)
 
+    @exclusive
     def unlock(self, session: DocumentSession, embed_id: str) -> dict[str, Any]:
         if session.role() != "owner":
             raise Forbidden("Only the owner can remove a lock.")
@@ -267,6 +269,7 @@ class Embeds:
         return result
 
     # --------------------------------------------------------------------------------------------------------- apply
+    @exclusive
     def apply(self, session: DocumentSession, declaration: dict[str, Any], *, after: str | None, embed_id: str | None, base: int | None,
               plan: str) -> dict[str, Any]:
         """Create or update a component. Bound to the document version (``base``) and to the content of every input it reads."""

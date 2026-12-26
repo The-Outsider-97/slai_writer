@@ -26,10 +26,10 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Iterable
 
-from ..tools.errors import BadRequest, DependencyMissing, NotFound
+from ..tools.errors import BadRequest, Conflict, DependencyMissing, NotFound
 from ..tools.validation import utc_now
 from . import toc_presets
-from .session import DocumentSession
+from .session import DocumentSession, exclusive
 from .citation_engine import CitationEngine, SOURCE_TYPES
 from .names import parse, surname
 
@@ -230,6 +230,7 @@ class Academic:
         return found
 
     # ---------------------------------------------------------------------------------------------------- changing
+    @exclusive
     def put_source(self, session: DocumentSession, data: dict[str, Any], source_id: str | None = None, status: str = "user") -> dict[str, Any]:
         if status not in ("user", "imported", "ai"):
             raise BadRequest("A source starts as provided by you, imported, or AI-suggested. Checked and verified are earned (see Check / Verify).")
@@ -274,6 +275,7 @@ class Academic:
             self.bibliography(session, only_cited=meta.get("only_cited", True), heading=managed["text"])
         return {"id": sid, "status": statuses[sid]["status"], "inText": in_text(entry, [r for r in session.doc.get("references", []) or [] if r.get("kind") == "citation"]), "state": session.state()}
 
+    @exclusive
     def delete_source(self, session: DocumentSession, source_id: str) -> dict[str, Any]:
         if not any(r["id"] == source_id for r in session.doc.get("references", []) or []):
             raise NotFound("That source no longer exists.")
@@ -282,6 +284,7 @@ class Academic:
         session.apply({"op": "ext_set", "values": {"source_status": statuses or None}}, None)
         return patch
 
+    @exclusive
     def mark_checked(self, session: DocumentSession, source_id: str, note: str) -> dict[str, Any]:
         """The author says they compared the entry with the real work. Writer records the statement and the date; it cannot verify it."""
         ref = self._ref(session, source_id)
@@ -334,15 +337,19 @@ class Academic:
                   "authorsMatch": (not ours or bool(ours & family)) if family else None}
         report["match"] = ratio >= 0.85 and report["yearMatches"] is not False and report["authorsMatch"] is not False
         if report["match"]:
-            statuses = dict(_statuses(session.doc))
-            statuses[source_id] = {"status": "registry", "date": utc_now(), "note": "Crossref"}
-            session.apply({"op": "ext_set", "values": {"source_status": statuses}}, None)
+            with session.lock:                                  # the registry was asked without the lock: the entry may have changed since
+                if self._ref(session, source_id) != ref:
+                    raise Conflict("This source was edited while it was being checked. Check it again.", details={"kind": "stale_input"})
+                statuses = dict(_statuses(session.doc))
+                statuses[source_id] = {"status": "registry", "date": utc_now(), "note": "Crossref"}
+                session.apply({"op": "ext_set", "values": {"source_status": statuses}}, None)
             report["message"] = "The registry record matches this entry."
         else:
             report["message"] = "The registry record does not match this entry closely enough. Compare them and correct the entry; it was not marked as verified."
         return report
 
     # ------------------------------------------------------------------------------------------------- inserting
+    @exclusive
     def cite(self, session: DocumentSession, block_id: str, at: int, source_id: str, *, base: int | None = None,
              sources: list[str] | None = None, mode: str = "parenthetical", locator: str | None = None,
              label: str = "page") -> dict[str, Any]:
@@ -376,6 +383,7 @@ class Academic:
         ops = [{"op": "text", "block": block_id, "start": at, "end": at, "insert": mark}, citation_span]
         return session.apply({"op": "batch", "ops": ops, "label": "citation"}, base)
 
+    @exclusive
     def footnote(self, session: DocumentSession, block_id: str, at: int, text: str, *, base: int | None = None) -> dict[str, Any]:
         text = (text or "").strip()
         if not text or len(text) > 20_000:
@@ -387,6 +395,7 @@ class Academic:
         patch = session.apply({"op": "batch", "ops": ops, "label": "footnote"}, base)
         return {**patch, "footnote": fid}
 
+    @exclusive
     def bibliography(self, session: DocumentSession, *, only_cited: bool = True, after: str | None = None, heading: str = "References") -> dict[str, Any]:
         """Insert or regenerate one managed reference list in a single undoable transaction.
 
@@ -447,6 +456,7 @@ class Academic:
         session.apply({"op": "batch", "ops": ops, "label": "update references" if existing else "insert references"}, None)
         return {"heading": head, "entries": len(entries), "warnings": warnings, "state": session.state()}
 
+    @exclusive
     def remove_bibliography(self, session: DocumentSession) -> dict[str, Any]:
         """Remove generated blocks without deleting sources or in-text marks."""
         ids = [b["id"] for b in session.doc["blocks"] if b.get("extensions", {}).get(REFERENCES_EXTENSION)]

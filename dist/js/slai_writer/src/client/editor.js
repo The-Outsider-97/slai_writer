@@ -6,12 +6,12 @@
  *  speed behave) and the difference is sent right after, coalesced while an earlier request is still on its way.
  *
  *  All blocks live in ONE contenteditable root, so selections, arrow keys and drag-selection cross paragraphs and pages naturally. */
-import { ApiError, announce, Emitter, uid } from "./kit.js";
+import { announce, Emitter, uid } from "./kit.js";
 import { Decor } from "./decor.js";
 import { blockIdOf, caretAt, editableOf, placeCaret, pointFor, serialise } from "./domtext.js";
 import { contentSize, storedFromLine } from "./book_layout.js";
 import { columnSpec, pageGroups } from "./column_layout.js";
-import { DocModel, OpQueue, layerOf } from "./model.js";
+import { DocModel, OpQueue, layerOf, unreachable } from "./model.js";
 import { api, errorText } from "./net.js";
 import { PageView } from "./page.js";
 import { EDIT_MODE, footnoteNumbers, listMarkers, refreshBlock, renderBlock, syncLayer } from "./render.js";
@@ -78,6 +78,7 @@ export class Editor {
         this.page = new PageView(pageEvents, this.model.readOnly ? "false" : EDIT_MODE);
         this.decor = new Decor((id) => this.textEl(id));
         this.queue = new OpQueue(this.model, (patch, op) => this.afterPatch(patch, op, true), () => { this.stale = true; this.events.emit({ type: "stale" }); });
+        this.queue.onState = (state) => { void this.resync(state); };
         this.page.setHeaderFooter((section) => {
             const sec = (this.model.meta.sections ?? []).find((x) => x.id === section) ?? (this.model.meta.sections ?? [])[0];
             const hf = {};
@@ -506,6 +507,9 @@ export class Editor {
     /** Send everything typed so far (text diffs), in order, then wait for the server. */
     async flush() {
         window.clearTimeout(this.flushTimer);
+        // Older changes first. Only queued here, not awaited: what was typed must be queued before this call returns (AutoCorrect relies on it).
+        if (this.queue.holding)
+            void this.queue.resend().catch((e) => this.failed(e));
         const keys = [...this.dirty];
         this.dirty.clear();
         for (const key of keys) {
@@ -603,36 +607,20 @@ export class Editor {
             return result;
         });
     }
-    /** The server could not be reached (or answered 502 and above): nothing was refused, so what was typed is kept, not thrown away. */
-    unreachable(error) {
-        return error instanceof ApiError && (error.code === "offline" || error.status === 0 || error.status >= 502);
-    }
-    /** Typed text that the server has not got: the field differs from what the server last confirmed. It goes out again, with growing pauses, until it does. */
-    holdTyping() {
-        for (const key of [...this.sent.keys()]) {
-            const el = this.fieldEl(key);
-            if (!el)
-                continue;
-            const [id, field] = key.split("#");
-            const block = this.model.block(id);
-            const confirmed = (field && field !== "cap" ? block?.table?.rows[Number(field.split(",")[0])]?.[Number(field.split(",")[1])]?.text : block?.text) ?? "";
-            if (serialise(el) === confirmed)
-                continue;
-            this.sent.set(key, confirmed);
-            this.dirty.add(key);
-        }
+    /** The server could not be reached: nothing was refused, so the queue keeps what was typed. Try again, with growing pauses, until it goes. */
+    retryLater() {
         if (!this.heldSaid) {
             this.heldSaid = true;
             announce("The server cannot be reached. What you type is kept and will be saved as soon as it is back.");
         }
         window.clearTimeout(this.retryTimer);
-        this.retryTimer = window.setTimeout(() => { void this.flush(); }, this.retryDelayMs);
+        this.retryTimer = window.setTimeout(() => { void this.flush().catch((e) => this.failed(e)); }, this.retryDelayMs);
         this.retryDelayMs = Math.min(15000, this.retryDelayMs * 2);
     }
     failed(error) {
         this.events.emit({ type: "error", error });
-        if (this.unreachable(error)) {
-            this.holdTyping();
+        if (unreachable(error)) {
+            this.retryLater();
             return;
         }
         announce(errorText(error), "assertive");
@@ -672,7 +660,7 @@ export class Editor {
     /** A patch the server produced outside of /ops (citations, EMBED apply, AI apply, signature graphic placement). */
     applyExternalPatch(patch) { this.afterPatch(patch, { op: "external" }, false); }
     afterPatch(patch, op, local) {
-        if (this.heldSaid) {
+        if (this.heldSaid && !this.queue.holding) {
             this.heldSaid = false;
             this.retryDelayMs = 1000;
             window.clearTimeout(this.retryTimer);
@@ -696,6 +684,8 @@ export class Editor {
         }
         const active = this.readSelection()?.start.block;
         const pendingTyping = this.dirty.size > 0 || this.composing;
+        // The page is ahead of this patch where the person is still typing, or where a change is still unconfirmed.
+        const ahead = (id) => this.queue.holds(id) || (id === active && (pendingTyping || this.queue.pending > 1));
         for (const id of changed) {
             const block = this.model.block(id);
             const wrapper = this.els.get(id);
@@ -718,7 +708,7 @@ export class Editor {
                 if (same)
                     continue;
                 if (domText === block.text && sig !== this.sigs.get(id)) {
-                    if (id === active && (pendingTyping || this.queue.pending > 1)) {
+                    if (ahead(id)) {
                         this.deferred.add(id);
                         this.sigs.set(id, sig);
                         continue;
@@ -727,7 +717,7 @@ export class Editor {
                     relayout = relayout || false;
                     continue;
                 }
-                if (id === active && (pendingTyping || this.queue.pending > 1)) {
+                if (ahead(id)) {
                     this.deferred.add(id);
                     continue;
                 }
@@ -738,7 +728,7 @@ export class Editor {
                 // A cell edit is acknowledged as a whole table patch. Never replace the
                 // browser's active cell while more native keystrokes or IME input are
                 // outstanding; its DOM is ahead of the last server patch.
-                if (block.type === "table" && id === active && (pendingTyping || this.queue.pending > 1)) {
+                if (block.type === "table" && ahead(id)) {
                     this.deferred.add(id);
                     this.sigs.set(id, sig);
                     continue;
@@ -807,7 +797,7 @@ export class Editor {
     settle() {
         window.clearTimeout(this.settleTimer);
         this.settleTimer = window.setTimeout(() => {
-            if (this.destroyed || this.composing || this.dirty.size || this.queue.pending)
+            if (this.destroyed || this.composing || this.dirty.size || this.queue.pending || this.queue.holding)
                 return;
             for (const id of [...this.deferred]) {
                 const block = this.model.block(id);

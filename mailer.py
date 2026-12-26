@@ -10,10 +10,28 @@ from __future__ import annotations
 import os
 import smtplib
 import ssl
+import sys
 from email.message import EmailMessage
 from typing import Any, Protocol
 
 from ..tools.errors import DependencyMissing
+
+
+def _guard_outbound(host: str) -> None:
+    """Ask SLAI Governance before anything leaves this computer. Its guard exists only once the Governance agent has installed it, which
+    imports this module; so if it is not loaded there is nothing to ask, and Writer does not import the agent stack to find that out."""
+    boundary = sys.modules.get("src.agents.governance.effect_boundary")
+    if boundary is None:
+        return
+    try:
+        boundary.guard_effect("network_outbound", host, personal=True)
+    except PermissionError as exc:
+        raise DependencyMissing("SLAI Governance did not allow this e-mail to be sent.",
+                                hint="Nothing was sent or created. Check SLAI's governance settings.") from exc
+    except Exception as exc:
+        # GovernanceDenied and revoked authorisations are SLAI errors; anything the guard raises means: do not send.
+        raise DependencyMissing(f"SLAI Governance could not authorise this e-mail ({type(exc).__name__}).",
+                                hint="Nothing was sent or created. Check SLAI's governance settings.") from exc
 
 
 class Mailer(Protocol):
@@ -44,6 +62,7 @@ class SmtpMailer:
         message["From"], message["To"], message["Subject"] = self.sender, to, subject
         message.set_content(body)
         password = os.environ.get("SLAI_WRITER_SMTP_PASSWORD", "")
+        _guard_outbound(self.host)
         try:
             with smtplib.SMTP(self.host, self.port, timeout=20) as smtp:
                 if self.starttls:

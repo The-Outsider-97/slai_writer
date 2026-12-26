@@ -3,11 +3,11 @@ import { confirmDialog, glyph, h, openDialog, toast } from "./kit.js";
 import { FONT_FAMILIES } from "./font_rules.js";
 import { TOC_PRESETS } from "./toc_presets_data.js";
 import * as T from "./toc_actions.js";
-import { checkbox, notice, selectField } from "./widgets.js";
+import { checkbox, notice, selectField, spokenName } from "./widgets.js";
 const keep = (el) => { el.addEventListener("mousedown", (e) => { if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement))
     e.preventDefault(); }); };
 const action = (label, run, icon, title = label) => {
-    const b = h("button", { class: "ribbon-action", type: "button", attrs: { title, "aria-label": title } }, glyph(icon), h("span", { text: label }));
+    const b = h("button", { class: "ribbon-action", type: "button", attrs: { title, "aria-label": spokenName(label, title) } }, glyph(icon), h("span", { text: label }));
     keep(b);
     b.addEventListener("click", run);
     return b;

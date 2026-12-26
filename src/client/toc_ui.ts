@@ -4,11 +4,11 @@ import type { DocCtx } from "./docctx.js";
 import { FONT_FAMILIES } from "./font_rules.js";
 import { TOC_PRESETS, type TocLevelLook, type TocPreset, type TocTitleLook } from "./toc_presets_data.js";
 import * as T from "./toc_actions.js";
-import { checkbox, notice, selectField } from "./widgets.js";
+import { checkbox, notice, selectField, spokenName } from "./widgets.js";
 
 const keep = (el: HTMLElement): void => { el.addEventListener("mousedown", (e) => { if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) e.preventDefault(); }); };
 const action = (label: string, run: () => void, icon: string, title = label): HTMLButtonElement => {
-  const b = h("button", { class: "ribbon-action", type: "button", attrs: { title, "aria-label": title } }, glyph(icon), h("span", { text: label }));
+  const b = h("button", { class: "ribbon-action", type: "button", attrs: { title, "aria-label": spokenName(label, title) } }, glyph(icon), h("span", { text: label }));
   keep(b); b.addEventListener("click", run); return b;
 };
 const LEADER_LABELS: Array<[string, string]> = [["dots", "Dots"], ["dashes", "Dashes"], ["solid", "Solid line"], ["custom", "Your own character"], ["none", "None"]];

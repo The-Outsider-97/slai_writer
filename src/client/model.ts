@@ -1,4 +1,5 @@
 /** The browser's copy of one open document. The server owns the truth; this mirrors it and applies the patches the server returns. */
+import { isAutoCorrectLabel } from "./autocorrect.js";
 import { api } from "./net.js";
 import { shapeOf } from "./shape.js";
 import { PAGE_MM } from "./textops.js";
@@ -119,33 +120,86 @@ export class StaleVersion extends Error { constructor() { super("This document c
 
 export type Sender = <T>(path: string, body: unknown) => Promise<T>;
 
-/** Sends operations one at a time, each tagged with the version the browser last saw, and applies the patch that comes back. */
+/** Operations that carry what the person typed: they are kept, in order, while the server cannot be reached. */
+const TYPED = new Set(["text", "format", "table_cell", "table_cell_text", "caption"]);
+/** Typing, and the corrections AutoCorrect makes to it (already on the page, so they must reach the server too). */
+function keptForLater(op: Op): boolean {
+  return TYPED.has(op.op) || (op.op === "batch" && isAutoCorrectLabel((op as { label?: string }).label));
+}
+
+/** The request may or may not have reached the server, and nothing refused it. */
+export function unreachable(error: unknown): boolean {
+  const failure = error as { code?: unknown; status?: unknown } | null;
+  return failure?.code === "offline" || failure?.status === 0 || (typeof failure?.status === "number" && failure.status >= 502);
+}
+
+interface Request { path: string; body: Record<string, unknown>; op: Op; sent: boolean }
+
+/** Queues with unconfirmed changes, including those of a document screen that has been left: the window must not close on them silently. */
+const waiting = new Set<OpQueue>();
+export function holdingAnywhere(): boolean { return waiting.size > 0; }
+
+/** Sends operations one at a time, each tagged with the version the browser last saw, and applies the patch that comes back.
+ *
+ *  A request whose reply never arrived may already have changed the document. It is kept and sent again, unchanged, with the same
+ *  operation id (the server answers it once), before anything newer goes out. */
 export class OpQueue {
   private chain: Promise<unknown> = Promise.resolve();
+  private held: Request[] = [];
   pending = 0;
+  /** Told when a change sent again is answered with the whole document rather than a patch. */
+  onState: ((state: DocState) => void) | null = null;
   constructor(private readonly model: DocModel, private readonly onPatch: (patch: Patch, op: Op) => void, private readonly onStale: () => void,
               private readonly post: Sender = (path, body) => api.post(path, body)) {}
 
+  /** Changes the server has not confirmed yet. */
+  get holding(): number { return this.held.length; }
+
+  /** True while an unconfirmed change concerns this block: what is on the page is ahead of the server's copy. */
+  holds(block: string): boolean {
+    const touches = (op: Op): boolean => (op as { block?: unknown }).block === block
+      || ((op as { ops?: Op[] }).ops?.some(touches) ?? false);
+    return this.held.some((request) => touches(request.op));
+  }
+
   send(op: Op): Promise<Patch> {
-    this.pending += 1;
-    const run = async (): Promise<Patch> => {
+    return this.submit("ops", { op }, op);
+  }
+
+  /** A change sent to `/docs/{sid}/{action}` that the server applies at most once (operations, undo, redo). */
+  submit<T = Patch>(action: string, body: Record<string, unknown>, op: Op): Promise<T> {
+    return this.enqueue(async () => {
+      const request: Request = { path: `/docs/${encodeURIComponent(this.model.sid)}/${action}`, body: { ...body, opId: crypto.randomUUID() }, op, sent: false };
       try {
-        const patch = await this.post<Patch>(`/docs/${encodeURIComponent(this.model.sid)}/ops`, { op, base: this.model.version });
-        this.onPatch(patch, op);
-        return patch;
+        await this.drain();
       } catch (error) {
-        const details = (error as { details?: { kind?: string } }).details;
-        if (details?.kind === "stale_version") this.onStale();
+        if (unreachable(error) && keptForLater(op)) this.hold(request);
         throw error;
-      } finally { this.pending -= 1; }
-    };
-    const next = this.chain.then(run, run);
-    this.chain = next.catch(() => undefined);
-    return next;
+      }
+      try {
+        return await this.deliver<T>(request);
+      } catch (error) {
+        if (unreachable(error)) this.hold(request);
+        else this.refused(error);
+        throw error;
+      }
+    });
   }
 
   /** Run other server work (citations, EMBED apply, AI apply...) in the same order as the edits, so versions never cross. */
   run<T>(work: () => Promise<T>): Promise<T> {
+    return this.enqueue(async () => { await this.drain(); return work(); });
+  }
+
+  /** Send what is being held. Rejects while the server still cannot be reached. */
+  resend(): Promise<void> {
+    return this.enqueue(() => this.drain());
+  }
+
+  /** Resolves when everything queued so far has been sent. */
+  async idle(): Promise<void> { await this.chain; }
+
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
     this.pending += 1;
     const go = async (): Promise<T> => { try { return await work(); } finally { this.pending -= 1; } };
     const next = this.chain.then(go, go);
@@ -153,6 +207,35 @@ export class OpQueue {
     return next;
   }
 
-  /** Resolves when everything queued so far has been sent. */
-  async idle(): Promise<void> { await this.chain; }
+  private hold(request: Request): void { this.held.push(request); waiting.add(this); }
+
+  private async drain(): Promise<void> {
+    while (this.held.length) {
+      const request = this.held[0] as Request;
+      try {
+        const reply = await this.deliver<{ state?: DocState }>(request, () => { this.held.shift(); if (!this.held.length) waiting.delete(this); });
+        if (reply.state) this.onState?.(reply.state);
+      } catch (error) {
+        if (!unreachable(error)) { this.held = []; waiting.delete(this); this.refused(error); }
+        throw error;
+      }
+    }
+  }
+
+  private async deliver<T>(request: Request, confirmed: () => void = () => undefined): Promise<T> {
+    // A request that has already left keeps the version it was made against; one that never left is made against the newest.
+    if (!request.sent) request.body["base"] = this.model.version;
+    request.sent = true;
+    const reply = await this.post<T>(request.path, request.body);
+    confirmed();
+    const nested = reply as { patch?: Patch; state?: unknown; blocks?: unknown };
+    const patch = nested.patch ?? (nested.state === undefined ? (reply as unknown as Patch) : undefined);
+    if (patch) this.onPatch(patch, request.op);
+    return reply;
+  }
+
+  private refused(error: unknown): void {
+    const details = (error as { details?: { kind?: string } }).details;
+    if (details?.kind === "stale_version") this.onStale();
+  }
 }

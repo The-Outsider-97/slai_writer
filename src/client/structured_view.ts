@@ -41,7 +41,7 @@ export class StructuredWorkspace {
     this.title = h("strong", { class: "sd-title" });
     this.status = h("span", { class: "sd-status", attrs: { role: "status", "aria-live": "polite" } });
     this.tabs = h("div", { class: "sd-tabs", attrs: { role: "tablist", "aria-label": "Views of the structured data" } });
-    const close = h("button", { type: "button", class: "btn plain sd-close", text: "Close editor", attrs: { "aria-label": "Close the structured data editor" } });
+    const close = h("button", { type: "button", class: "btn plain sd-close", text: "Close editor", attrs: { "aria-label": "Close editor of structured data" } });
     close.addEventListener("click", () => this.close());
     this.head = h("div", { class: "sd-head" }, this.title, this.tabs, this.status, close);
     this.stage = h("div", { class: "sd-stage" });

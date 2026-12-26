@@ -11,10 +11,9 @@ import copy
 from typing import Any
 
 from ..tools import slai
-from . import structured_service as S
+from .structured_gate import STRUCT_KEY, service as S
 from .opcore import OpError, Tracker, _inherit_section, _s, fresh_id, handler
 
-STRUCT_KEY = S.STRUCT_KEY
 PAGE_WIDTH_MM = 165.0
 MIN_WIDTH_MM = 20.0
 TEMPLATES = {"json": '{\n  "name": "example",\n  "items": [1, 2, 3]\n}\n', "yaml": "name: example\nitems:\n  - 1\n  - 2\n  - 3\n",

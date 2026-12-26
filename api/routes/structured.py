@@ -11,9 +11,7 @@ from typing import Any
 from ....tools.errors import BadRequest, NotFound
 from ....tools.server import Request, file_response
 from ... import structured_ops as SO
-from ... import structured_service as SV
-from ...structured.md_profile import BUILTIN, list_profiles
-from ...structured.validate import infer_schema
+from ...structured_gate import service as SV
 from ..routing import router, session_of, text
 
 
@@ -34,7 +32,7 @@ def element(app: Any, req: Request) -> tuple[Any, dict[str, Any], dict[str, Any]
 
 @router.route("GET", "/api/structured/profiles")
 def profiles(app, req: Request):
-    return {"profiles": [{**p, "rules": [r["rule"] for r in BUILTIN[p["name"]]["rules"]]} for p in list_profiles()],
+    return {"profiles": [{**p, "rules": [r["rule"] for r in SV.BUILTIN_PROFILES[p["name"]]["rules"]]} for p in SV.list_profiles()],
             "views": list(SV.VIEWS), "themes": list(SV.THEMES_AVAILABLE), "limits": {"sourceChars": SV.MAX_TEXT, "schemaChars": SV.MAX_SCHEMA_TEXT}}
 
 
@@ -98,7 +96,7 @@ def inferred(app, req: Request):
     loaded = SV.load(ext)
     if loaded.model is None or loaded.model.format == "markdown":
         raise BadRequest("A schema can be inferred from valid JSON or YAML data.")
-    info = infer_schema(loaded.model)
+    info = SV.infer_schema(loaded.model)
     return {"kind": "inferred", "schema": info.schema, "text": json.dumps(info.schema, indent=2, ensure_ascii=False)}
 
 

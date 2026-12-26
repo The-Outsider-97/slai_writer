@@ -107,7 +107,7 @@ export class PageView {
         this.vlayer = h("div", { class: "vlayer", attrs: { "aria-hidden": "false" } });
         this.sizer = h("div", { class: "sizer" }, this.zoomer);
         this.scroller = h("div", { class: "scroller" }, this.sizer);
-        this.hruler = h("div", { class: "hruler", attrs: { "aria-hidden": "true" } });
+        this.hruler = h("div", { class: "hruler" });
         this.cornerLeft = h("div", { class: "corner left" });
         this.cornerRight = h("div", { class: "corner right" });
         this.readout = h("div", { class: "ruler-readout", attrs: { "aria-hidden": "true" } });

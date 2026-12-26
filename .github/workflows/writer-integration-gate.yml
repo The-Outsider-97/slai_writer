@@ -3,37 +3,62 @@
 # Repository topology. SLAI Writer is its own repository but cannot run alone: it imports the shared `applications.tools` package and SLAI's SLDC
 # modules from the SLAI repository, and the Documaster converters from the Documaster repository. The three are therefore checked out into the
 # layout Writer expects (`slai/applications/slai_writer`, `slai/applications/Documaster`) and every step runs from the `slai` root.
-# SLAI is taken from the maintained release branch (SLAI-v.2.5), not the default branch; change `ref:` when the line moves on.
+#
+# Two modes, resolved once per run by ci/resolve.py so that every job tests the same commits:
+#   release  the exact SLAI and Documaster commits, Python, Node, LibreOffice, poppler and Playwright in ci/release-pins.json, and the exact
+#            Python packages in ci/constraints-release.txt. ci/record.py fails the job if anything installed differs from them;
+#   latest   the current heads of the maintained branches named in the pins file (SLAI-v.2.5, Documaster main), with current packages and tools.
+# Each job uploads a manifest of the commits, packages and tools it used. To release, move the pins to commits that pass `latest`.
+# The actions themselves are pinned to commits in both modes.
 #
 # What it enforces (the 12 November audit's P1 finding):
 #   * every export and import check runs against the real tools (Documaster, LibreOffice, poppler, pdfplumber, pypdf, python-docx, citeproc-py);
 #   * SLAI_REQUIRE_INTEGRATION=1 turns any skipped check, for any reason, into a failure of the job (tests/gate.py);
 #   * exported documents are read back and measured by software that did not write them, on both operating systems.
 # Sibling repositories change without a Writer commit, so the gate also runs weekly and can be started by hand.
-# To make a skip unmergeable, mark `gate (ubuntu-24.04)`, `gate (windows-2022)` and `browser (ubuntu-24.04)` as required status checks on `main`
-# (repository settings; a status check can only be selected after it has run once).
+# To make a failure or skip unmergeable, mark `integration-gate` as a required status check on `main` (repository settings; a check can
+# only be selected after it has run once). It fails unless every job of the run succeeded, so a skipped or cancelled job does not pass.
 name: writer-integration-gate
 
 on:
   pull_request:
   push:
     branches: [main]
+    tags: ["v*"]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: which commits to test
+        type: choice
+        options: [both, release, latest]
+        default: both
 
 permissions:
   contents: read
 
 jobs:
+  resolve:
+    name: resolve commits
+    runs-on: ubuntu-24.04
+    outputs:
+      targets: ${{ steps.resolve.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - id: resolve
+        run: python3 ci/resolve.py --mode "${{ inputs.mode || 'both' }}"
+
   gate:
-    name: gate (${{ matrix.os }})
+    name: gate (${{ matrix.target.mode }}, ${{ matrix.os }})
+    needs: resolve
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2022]
+        target: ${{ fromJSON(needs.resolve.outputs.targets) }}
     env:
       SLAI_REQUIRE_INTEGRATION: "1"
       PYTHONUTF8: "1"
@@ -41,14 +66,14 @@ jobs:
       run:
         working-directory: slai
     steps:
-      - uses: actions/checkout@v4
-        with: { repository: The-Outsider-97/SLAI, ref: SLAI-v.2.5, path: slai }
-      - uses: actions/checkout@v4
-        with: { repository: The-Outsider-97/Documaster, path: slai/applications/Documaster }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { repository: The-Outsider-97/SLAI, ref: "${{ matrix.target.slai }}", path: slai }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { repository: The-Outsider-97/Documaster, ref: "${{ matrix.target.documaster }}", path: slai/applications/Documaster }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { path: slai/applications/slai_writer }
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12", cache: pip, cache-dependency-path: slai/applications/slai_writer/requirements.txt }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with: { python-version: "${{ matrix.target.python[runner.os] }}", cache: pip, cache-dependency-path: slai/applications/slai_writer/requirements.txt }
 
       - name: Install LibreOffice and poppler (Linux)
         if: runner.os == 'Linux'
@@ -59,7 +84,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          choco install libreoffice-fresh poppler -y --no-progress
+          $versions = '${{ toJSON(matrix.target.windows) }}' | ConvertFrom-Json          # empty in `latest`: the current packages
+          foreach ($package in 'libreoffice-fresh', 'poppler') {
+            $wanted = $versions.$package
+            if ($wanted) { choco install $package --version $wanted -y --no-progress } else { choco install $package -y --no-progress }
+            if ($LASTEXITCODE -ne 0) { throw "$package $wanted could not be installed" }
+          }
           $soffice = "C:\Program Files\LibreOffice\program"
           if (-not (Test-Path "$soffice\soffice.exe")) { throw "LibreOffice was not installed where expected: $soffice" }
           Add-Content $env:GITHUB_PATH $soffice
@@ -69,8 +99,14 @@ jobs:
 
       - name: Install Python dependencies
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r applications/slai_writer/requirements.txt pdfplumber python-docx lxml
+          python -m pip install -r applications/slai_writer/requirements.txt pdfplumber python-docx lxml ${{ matrix.target.mode == 'release' && '-c applications/slai_writer/ci/constraints-release.txt' || '' }}
+
+      - name: Record what is being tested
+        run: >-
+          python applications/slai_writer/ci/record.py --out manifest.json --mode ${{ matrix.target.mode }}
+          --expect-slai ${{ matrix.target.slai }} --expect-documaster ${{ matrix.target.documaster }} --expect-writer ${{ github.sha }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with: { name: "manifest-gate-${{ matrix.target.mode }}-${{ matrix.os }}", path: slai/manifest.json }
 
       - name: Show the tools the gate will use
         shell: bash
@@ -84,28 +120,39 @@ jobs:
         run: python -m applications.slai_writer.tests.gate
 
   browser:
-    name: browser (ubuntu-24.04)
+    name: browser (${{ matrix.target.mode }}, ubuntu-24.04)
+    needs: resolve
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.resolve.outputs.targets) }}
     defaults:
       run:
         working-directory: slai
     steps:
-      - uses: actions/checkout@v4
-        with: { repository: The-Outsider-97/SLAI, ref: SLAI-v.2.5, path: slai }
-      - uses: actions/checkout@v4
-        with: { repository: The-Outsider-97/Documaster, path: slai/applications/Documaster }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { repository: The-Outsider-97/SLAI, ref: "${{ matrix.target.slai }}", path: slai }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { repository: The-Outsider-97/Documaster, ref: "${{ matrix.target.documaster }}", path: slai/applications/Documaster }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { path: slai/applications/slai_writer }
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12", cache: pip, cache-dependency-path: slai/applications/slai_writer/requirements.txt }
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: python -m pip install -r applications/slai_writer/requirements.txt pdfplumber python-docx lxml
-      - name: Install poppler (the browser tests rasterise exported pages)
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with: { python-version: "${{ matrix.target.python[runner.os] }}", cache: pip, cache-dependency-path: slai/applications/slai_writer/requirements.txt }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with: { node-version: "${{ matrix.target.node }}", package-manager-cache: false }
+      - name: Install LibreOffice and poppler (the same converters as the gate, so the Export menu offers and runs every format)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends poppler-utils fonts-dejavu fonts-liberation
+          sudo apt-get install -y --no-install-recommends libreoffice-writer poppler-utils fonts-dejavu fonts-liberation
+      - run: python -m pip install -r applications/slai_writer/requirements.txt pdfplumber python-docx lxml ${{ matrix.target.mode == 'release' && '-c applications/slai_writer/ci/constraints-release.txt' || '' }}
+      - name: Record what is being tested
+        run: >-
+          python applications/slai_writer/ci/record.py --out manifest.json --mode ${{ matrix.target.mode }}
+          --expect-slai ${{ matrix.target.slai }} --expect-documaster ${{ matrix.target.documaster }} --expect-writer ${{ github.sha }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with: { name: "manifest-browser-${{ matrix.target.mode }}", path: slai/manifest.json }
       - name: Build, type-check, unit tests
         working-directory: slai/applications/slai_writer
         run: |
@@ -116,7 +163,20 @@ jobs:
       - name: Browser tests
         working-directory: slai/applications/slai_writer
         run: |
-          npm install --no-save playwright
+          npm install --no-save playwright@${{ matrix.target.playwright }} axe-core@${{ matrix.target.axe }}
           npx playwright install --with-deps chromium
           node tests_e2e/run.mjs
           for f in tests_e2e/*.mjs; do case "$f" in */harness.mjs|*/run.mjs) continue;; esac; echo "== $f"; node "$f"; done
+
+  integration-gate:
+    name: integration-gate
+    if: always()
+    needs: [resolve, gate, browser]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every job must have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "resolve gate browser: $RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done

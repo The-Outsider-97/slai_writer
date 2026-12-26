@@ -55,7 +55,7 @@
 .auth-shell .signature-box > .fine { margin: .2rem 0 0; font-size: .72rem; max-width: 26rem; color: light-dark(#555, #b9bdc6); }
 .auth-shell .upload-sig { position: absolute; right: 1.1rem; bottom: .9rem; display: inline-flex; align-items: center; gap: .3rem; color: light-dark(#333, #e6e8ee); font-size: .82rem; }
 .auth-shell .upload-sig .clip { width: 1.15rem; height: 1rem; background: currentColor; -webkit-mask: url(/assets/auth-clip.png) center / contain no-repeat; mask: url(/assets/auth-clip.png) center / contain no-repeat; display: inline-block; }
-.auth-shell .guest { color: #c0431a; font-size: .85rem; padding: .35rem .3rem; text-decoration: none; justify-self: start; }
+.auth-shell .guest { color: light-dark(#c0431a, #ff8a5c); font-size: .85rem; padding: .35rem .3rem; text-decoration: none; justify-self: start; }
 .auth-shell .guest:hover { text-decoration: underline; }
 .auth-shell .auth-notes { margin-top: .4rem; }
 .auth-shell .auth-notes .fine { font-size: .78rem; color: light-dark(#555, #b9bdc6); }

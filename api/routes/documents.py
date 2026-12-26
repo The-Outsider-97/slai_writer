@@ -13,7 +13,7 @@ from ... import templates
 from ...app.commands.documents import close_document, travel_history
 from ...app.queries.documents import history_stack
 from ...app.services.document_lifecycle import create_document, open_saved_version, save_document_as
-from ..routing import base_version, clean_path, flag, router, session_of, text, whole, who
+from ..routing import base_version, clean_path, flag, operation_id, router, session_of, text, whole, who
 
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 
@@ -83,7 +83,8 @@ def doc_ops(app, req: Request):
     op = body.get("op")
     if not isinstance(op, dict) or not isinstance(op.get("op"), str):
         raise BadRequest("Send one operation as {op: {op: name, ...}, base: version}.")
-    return session_of(app, req).apply(op, base_version(body))
+    session, base = session_of(app, req), base_version(body)
+    return session.once(operation_id(body), lambda: session.apply(op, base))
 
 
 @router.route("POST", "/api/docs/{sid}/undo")
@@ -92,7 +93,7 @@ def doc_undo(app, req: Request):
     session = session_of(app, req)
     count = whole(body, "count", low=1, high=200, default=1)
     base = base_version(body)
-    return travel_history(session, direction="undo", count=count, base=base)
+    return session.once(operation_id(body), lambda: travel_history(session, direction="undo", count=count, base=base))
 
 
 @router.route("POST", "/api/docs/{sid}/redo")
@@ -101,7 +102,7 @@ def doc_redo(app, req: Request):
     session = session_of(app, req)
     count = whole(body, "count", low=1, high=200, default=1)
     base = base_version(body)
-    return travel_history(session, direction="redo", count=count, base=base)
+    return session.once(operation_id(body), lambda: travel_history(session, direction="redo", count=count, base=base))
 
 
 @router.route("GET", "/api/docs/{sid}/history-stack")

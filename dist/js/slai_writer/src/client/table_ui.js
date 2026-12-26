@@ -5,7 +5,7 @@ import { glyph, h, openDialog, openMenu, promptDialog } from "./kit.js";
 import * as T from "./table_actions.js";
 import { customTableStyles } from "./render.js";
 import { GALLERY, OPTION_KEYS, STYLE_KEY, resolveTable, styleOptions, borderCss } from "./table_style.js";
-import { checkbox, selectField } from "./widgets.js";
+import { checkbox, selectField, spokenName } from "./widgets.js";
 const keep = (el) => { el.addEventListener("mousedown", (e) => { if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement))
     e.preventDefault(); }); };
 const OPTION_LABELS = { header_row: "Header Row", first_column: "First Column", banded_rows: "Banded Rows", banded_columns: "Banded Columns" };
@@ -15,7 +15,7 @@ const num = (value, min, max, step, label) => h("input", { type: "number", min, 
 const field = (label, node) => h("label", { class: "ribbon-field", attrs: { title: label } }, h("span", { class: "ribbon-field-label", text: label }), node);
 const group = (label, ...nodes) => h("div", { class: "ribbon-group" }, h("span", { class: "ribbon-controls" }, ...nodes), h("span", { class: "ribbon-group-label", text: label }));
 const action = (label, run, icon = "table", title = label) => {
-    const b = h("button", { class: "ribbon-action", type: "button", attrs: { title, "aria-label": title } }, glyph(icon), h("span", { text: label }));
+    const b = h("button", { class: "ribbon-action", type: "button", attrs: { title, "aria-label": spokenName(label, title) } }, glyph(icon), h("span", { text: label }));
     keep(b);
     b.addEventListener("click", run);
     return b;

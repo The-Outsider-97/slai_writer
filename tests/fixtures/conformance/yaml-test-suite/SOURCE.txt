@@ -1,0 +1,1 @@
+yaml-test-suite (https://github.com/yaml/yaml-test-suite), branch "data", commit 6ad3d2c62885d82fc349026c136ef560838fdf3d. Licence: see the upstream repository. Only in.yaml, test.event, error and the title file are kept; the duplicate name/ and tags/ trees are omitted.

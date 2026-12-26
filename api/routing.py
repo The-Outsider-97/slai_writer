@@ -72,6 +72,16 @@ def base_version(body: dict[str, Any]) -> int | None:
     return value
 
 
+def operation_id(body: dict[str, Any]) -> str | None:
+    """The browser's name for one change, so that sending it twice changes the document once."""
+    value = body.get("opId")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not 8 <= len(value) <= 64 or not all(c.isalnum() or c == "-" for c in value):
+        raise BadRequest("'opId' must be 8 to 64 letters, digits or hyphens")
+    return value
+
+
 def clean_path(raw: Any, *, what: str = "path") -> Path:
     """A user-chosen file-system path. Absolute after ``~`` expansion; no NUL bytes; bounded. (The person is allowed to choose any place
     they could reach themselves: this is a local application, not a server. Names inside a chosen folder are validated separately.)"""

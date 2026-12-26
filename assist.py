@@ -28,10 +28,11 @@ from typing import Any
 
 from ..tools.errors import BadRequest, Conflict, DependencyMissing, Forbidden, NotFound
 from .proofing import Proofreader, split_language
+from .comms import record_agent_calls
 from .session import DocumentSession
 from .textmodel import OBJ
 from . import structured_assist as SA
-from . import structured_service as SV
+from .structured_gate import service as SV
 
 TASKS = {
     "shorten": "Shorten the passage while keeping its meaning and every citation marker.",
@@ -111,6 +112,10 @@ class Assist:
         self._grammar_failure = Failure()
         self._proof: Proofreader | None = None
         self._lock = threading.Lock()
+        # Loading SLAI's checkers takes many seconds; each has its own lock so that nothing else waits on it.
+        self._spell_load_lock = threading.Lock()
+        self._grammar_load_lock = threading.Lock()
+        self._loader: threading.Thread | None = None
         self._grammar_run_lock = threading.RLock()
         self.proposals: dict[str, dict[str, Any]] = {}
         self.jobs: dict[str, dict[str, Any]] = {}
@@ -133,7 +138,7 @@ class Assist:
 
     # -------------------------------------------------------------------------------------------------- spelling
     def _checker(self) -> Any:
-        with self._lock:
+        with self._spell_load_lock:
             if self._spell is not None:
                 return self._spell
             if self._spell_failure.waiting():
@@ -165,6 +170,32 @@ class Assist:
             self._spell_failure.clear()
             return self._spell
 
+    def _loading(self, want: set[str]) -> bool:
+        """Whether SLAI's checkers for ``want`` are still being loaded, starting one background load if they are needed and not there.
+        A checker whose last load failed is not loaded here: the ordinary path reports why and when it will be tried again."""
+        if self._gateway is not None or self._spell_factory is not None:
+            return False                                              # supplied by the caller: there is nothing slow to load
+        loads = []
+        if "spelling" in want and self._spell is None and not self._spell_failure.waiting():
+            loads.append(self._checker)
+        if "grammar" in want and self._grammar is None and not self._grammar_failure.waiting():
+            loads.append(self._grammar_engines)
+        with self._lock:
+            if self._loader is not None and self._loader.is_alive():
+                return True
+            if not loads:
+                return False
+
+            def load() -> None:
+                for step in loads:
+                    try:
+                        step()
+                    except DependencyMissing:
+                        pass                                          # recorded in the matching Failure; the next check reports it
+            self._loader = threading.Thread(target=load, name="writer-proofing-load", daemon=True)
+            self._loader.start()
+            return True
+
     def _proofreader(self) -> Proofreader:
         with self._lock:
             if self._proof is None:
@@ -173,11 +204,14 @@ class Assist:
             return self._proof
 
     def proofread(self, session: DocumentSession, kinds: tuple[str, ...] = ("spelling", "grammar", "style"), blocks: list[str] | None = None, limit: int = 400,
-                  language: str | None = None, *, retry: bool = False) -> dict[str, Any]:
+                  language: str | None = None, *, retry: bool = False, wait: bool = True) -> dict[str, Any]:
         """Spelling, grammar and style for the document (or the given blocks) in one pass.
 
         SLAI's spell checker and grammar processor are providers inside Writer's own layer (``proofing.py``): their findings are checked and normalised
         there before anything is returned, and Writer's own rules keep working when SLAI's components are not installed.
+
+        With ``wait=False`` (the editor) a check never sits behind SLAI's first load: while that is running, Writer's own findings are
+        returned at once with ``retryAfter``, and the editor asks again.
         """
         tag = language or session.doc.get("language") or "en"
         base, _locale = split_language(tag)
@@ -187,7 +221,10 @@ class Assist:
             for failure in (self._spell_failure, self._grammar_failure):
                 failure.force()
         spell_error: DependencyMissing | None = None
-        if "spelling" in want and base == "en":
+        loading = not wait and base == "en" and proof.lexicon("en") is not None and self._loading(want)
+        if loading:
+            proof = Proofreader(slai_root=getattr(self.app, "root", None), data_dir=getattr(getattr(self.app, "settings", None), "data_dir", None))
+        if "spelling" in want and base == "en" and not loading:
             try:
                 self._checker()
             except DependencyMissing as exc:
@@ -195,7 +232,7 @@ class Assist:
                 if proof.lexicon("en") is None:
                     raise                                    # nothing can check spelling: say so (the panel shows the reason), as before
         ext = (session.doc.get("extensions") or {}).get("slai.writer", {}) or {}
-        known = [w for w in [*ext.get("dictionary", []), *ext.get("spell_ignore", []), *(getattr(self.app, "user_dictionary", None) or (lambda: []))()] if isinstance(w, str)]
+        known = [w for w in [*ext.get("dictionary", []), *ext.get("spell_ignore", []), *(getattr(self.app, "user_dictionary", None) or (lambda _profile: []))(session.profile)] if isinstance(w, str)]
         ignored = [r for r in ext.get("proof_ignore", []) if isinstance(r, str)]
         with session.lock:
             version = session.version
@@ -214,11 +251,13 @@ class Assist:
         if spell_error is not None and "spelling" in want:
             reason = " ".join(x for x in (reason, str(spell_error.message if hasattr(spell_error, "message") else spell_error)) if x)
         grammar_ran = "SLAI grammar processor" in result.providers
+        if loading:
+            reason = " ".join(x for x in (reason, "SLAI's checkers are still loading. Writer's own checks are shown; the results update by themselves.") if x)
         waits = [left for left in (self._spell_failure.seconds_left() if "spelling" in want else None,
                                    self._grammar_failure.seconds_left() if "grammar" in want else None) if left is not None]
         return {"available": result.available, "issues": result.issues, "version": version, "truncated": result.truncated, "reason": reason, "providers": result.providers,
                 "skipped": result.skipped, "language": tag, "source": "SLAI grammar processor" if grammar_ran else "Writer proofreading",
-                "retryAfter": max(waits) if waits else None}      # seconds until a checker that failed to load is tried again; None when nothing failed
+                "retryAfter": 5 if loading else max(waits) if waits else None}      # seconds until a checker that failed to load is tried again; None when nothing failed
 
     def spelling(self, session: DocumentSession, blocks: list[str] | None = None, limit: int = 400, language: str | None = None, *, retry: bool = False) -> dict[str, Any]:
         return self.proofread(session, ("spelling",), blocks, limit, language, retry=retry)
@@ -228,17 +267,20 @@ class Assist:
         if not _WORD.fullmatch(word) or len(word) > 64:
             raise BadRequest("Enter one word.")
         if scope == "user":
-            self.app.add_user_word(word)                                  # kept on this computer, for every document
+            self.app.add_user_word(word, session.profile)                 # kept on this computer, for every document of this person
             return {"ok": True, "scope": "user", "version": session.version}
-        ext = (session.doc.get("extensions") or {}).get("slai.writer", {}) or {}
-        words = sorted({*ext.get("dictionary", []), word})[:2000]
-        return session.apply({"op": "ext_set", "values": {"dictionary": words}}, None)
+        with session.lock:                                                # read and write as one step, so no added word is lost
+            ext = (session.doc.get("extensions") or {}).get("slai.writer", {}) or {}
+            words = sorted({*ext.get("dictionary", []), word})[:2000]
+            return session.apply({"op": "ext_set", "values": {"dictionary": words}}, None)
 
     # -------------------------------------------------------------------------------------------------- agents
     def _gw(self) -> Any:
         if self._gateway is None:
             module = self.app.docmaster.module("bridge.agents")
-            self._gateway = module.AgentGateway(mode="auto", timeout_s=60.0)
+            gateway = module.AgentGateway(mode="auto", timeout_s=60.0)
+            record_agent_calls(gateway, self.app.docmaster.module("errors").AgentUnavailable)
+            self._gateway = gateway
         return self._gateway
 
     def _svc(self) -> Any:
@@ -273,7 +315,7 @@ class Assist:
         ordinary grammar check. The model and its external privacy gateway are
         reserved for optional generative rewriting, not local proofreading.
         """
-        with self._lock:
+        with self._grammar_load_lock:
             if self._grammar is not None:
                 return self._grammar
             if self._grammar_failure.waiting():
@@ -433,9 +475,10 @@ class Assist:
         job = self.jobs.get(job_id)
         if job is None:
             raise NotFound("That request no longer exists.")
-        if job["state"] == "running":
-            job["cancel"] = True
-            job["state"] = "cancelled"
+        with self._lock:
+            if job["state"] == "running":
+                job["cancel"] = True
+                job["state"] = "cancelled"
         return self.job_view(job)
 
     def _run(self, job: dict[str, Any], session: DocumentSession, blocks: list[dict[str, Any]], directive: str) -> None:
@@ -445,6 +488,7 @@ class Assist:
             for block in blocks:
                 if job["cancel"]:
                     return
+                self._require_enabled()                               # switched off meanwhile: no further text is handed over
                 prompt = SA.prompt(directive, block["structured"], block["text"]) if block.get("structured") else self._prompt(directive, block["text"])
                 try:
                     reply = gateway.call("language", lambda a, p=prompt: a.generate_text(p, max_length=max(64, int(len(block["text"]) * 1.6))), 90)
@@ -454,15 +498,16 @@ class Assist:
                                             hint="Writing is not affected. The assistant needs SLAI's language model (LANTRA) to be installed.") from exc
                 results.append({"block": block, "reply": reply if isinstance(reply, str) else str(reply)})
                 job["progress"] += 1
-            if job["cancel"]:
-                return
+            self._require_enabled()
             proposal = self.build_proposal(session, job, results, directive)
-            with self._lock:
+            with self._lock:                                          # a request cancelled up to this point stays cancelled
+                if job["cancel"]:
+                    return
                 self.proposals[proposal["id"]] = proposal
                 while len(self.proposals) > MAX_PROPOSALS:
                     self.proposals.pop(next(iter(self.proposals)))
-            job["proposal"] = proposal["id"]
-            job["state"] = "ready"
+                job["proposal"] = proposal["id"]
+                job["state"] = "ready"
         except Exception as exc:  # noqa: BLE001 - the worker must report, never die silently
             if not job["cancel"]:
                 job["state"] = "failed"
@@ -576,6 +621,12 @@ class Assist:
 
     def apply(self, session: DocumentSession, proposal_id: str, accept: list[str], confirm_additions: list[str] | None = None) -> dict[str, Any]:
         """Apply the chosen hunks as ONE undoable edit. A hunk whose original text has changed is refused, never forced."""
+        # One lock from "is it still pending?" to marking it accepted: a repeated or simultaneous request finds the changes handled, and
+        # the text they were computed from cannot move underneath them.
+        with session.lock:
+            return self._apply(session, proposal_id, accept, confirm_additions)
+
+    def _apply(self, session: DocumentSession, proposal_id: str, accept: list[str], confirm_additions: list[str] | None) -> dict[str, Any]:
         p = self.proposal(proposal_id)
         if p["sid"] != session.sid:
             raise BadRequest("That suggestion belongs to another document.")
@@ -593,9 +644,8 @@ class Assist:
                                  details={"hunk": h["id"], "additions": h["unverified"]})
         ops = []
         for block_id in sorted({h["block"] for h in chosen if h.get("structured")}):
-            with session.lock:
-                block = next((b for b in session.doc["blocks"] if b["id"] == block_id), None)
-                ext = SV.validate_ext(block["extensions"][SV.STRUCT_KEY]) if block is not None and SV.STRUCT_KEY in (block.get("extensions") or {}) else None
+            block = next((b for b in session.doc["blocks"] if b["id"] == block_id), None)
+            ext = SV.validate_ext(block["extensions"][SV.STRUCT_KEY]) if block is not None and SV.STRUCT_KEY in (block.get("extensions") or {}) else None
             if ext is None:
                 raise BadRequest("That data element no longer exists.")
             try:
@@ -608,8 +658,7 @@ class Assist:
             ops.append(SA.op_for(block_id, new_text))
         for h in sorted((x for x in chosen if not x.get("structured")), key=lambda x: (x["block"], -x["start"])):
             ops.append({"op": "text", "block": h["block"], "start": h["start"], "end": h["end"], "insert": h["replacement"], "expect": h["original"]})
-        with session.lock:
-            result = session.apply({"op": "batch", "ops": ops, "label": "AI suggestion"}, None)
+        result = session.apply({"op": "batch", "ops": ops, "label": "AI suggestion"}, None)
         for h in chosen:
             h["status"] = "accepted"
         return {"applied": len(chosen), "patch": result, "state": session.state()}

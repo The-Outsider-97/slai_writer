@@ -1,9 +1,9 @@
 /** What the person can do to a document, expressed as operations. Each action works out the operations from the current selection and
  *  sends them through the editor (never touching the DOM itself), so undo, redo, history and conflict detection treat them all alike. */
 import { announce, toast } from "./kit.js";
-import { api, errorText } from "./net.js";
+import { errorText } from "./net.js";
 import { analyzeMarkdownTable, MM_PX, toCodepoints, typedTableStart } from "./textops.js";
-import { layerList } from "./model.js";
+import { layerList, unreachable } from "./model.js";
 import { TEXT_TYPES } from "./types.js";
 import { RULE_KEY } from "./rule_look.js";
 import { FRONT_MATTER_STYLES } from "./named_styles.js";
@@ -80,6 +80,10 @@ async function guarded(ed, work) {
     }
     catch (error) {
         const stale = error.details?.kind === "stale_version";
+        if (unreachable(error)) {
+            ed.failed(error);
+            return undefined;
+        } // kept by the queue and sent again
         if (!stale)
             toast(errorText(error), { kind: "error" });
         ed.events.emit({ type: "error", error });
@@ -92,12 +96,7 @@ export async function undoRedo(ed, direction, count = 1) {
         await ed.flush();
         if (direction === "undo" && count === 1)
             ed.autocorrect.beforeUndo(); // taking back a correction: it must not be made again
-        const reply = await ed.queue.run(async () => {
-            const r = await api.post(`/docs/${encodeURIComponent(ed.sid)}/${direction}`, { count, base: ed.model.version });
-            if (r.patch)
-                ed.applyExternalPatch(r.patch);
-            return r;
-        });
+        const reply = await ed.queue.submit(direction, { count }, { op: direction });
         if (reply.state)
             await ed.resync(reply.state);
         const first = reply.patch ? Object.keys(reply.patch.blocks).find((id) => ed.model.block(id)) : undefined;

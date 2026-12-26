@@ -9,6 +9,7 @@ const server = await startServer("acx");
 const { scenario, state, finish } = runner();
 let browser, context, page, sid;
 const problems = [];
+const sending = new Set();             // edit requests the page has sent and not yet had answered
 const api = (method, url, body) => page.evaluate(async ({ method, url, body }) => {
   const r = await fetch("/api" + url, { method, headers: { "Content-Type": "application/json", "X-SLAI-Writer": "1" }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: r.status, body: await r.json() };
@@ -23,6 +24,9 @@ async function fresh() {
   page.setDefaultTimeout(8000);
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) problems.push(m.text()); });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  sending.clear();
+  page.on("request", (r) => { if (/\/(ops|undo|redo)$/.test(r.url())) sending.add(r); });
+  for (const done of ["requestfinished", "requestfailed"]) page.on(done, (r) => sending.delete(r));
   await page.goto(`${server.base}/?token=${server.token}`);
   await page.getByRole("button", { name: "Continue as a guest" }).click();
   await page.getByRole("button", { name: "New Page" }).first().click();
@@ -36,7 +40,12 @@ async function fresh() {
   await page.locator("[data-edit='text']").first().click();
   return first.id;
 }
-const typeKeys = async (text) => { await page.keyboard.type(text, { delay: 25 }); await delay(700); };
+/** Wait `pause` ms, then until every change the page has sent is answered: the first load of SLAI's checkers can slow the server for seconds. */
+async function saved(pause = 700) {
+  await delay(pause);
+  await until(async () => { if (sending.size) return false; await delay(150); return !sending.size; }, "the changes were answered", 15000);
+}
+const typeKeys = async (text) => { await page.keyboard.type(text, { delay: 25 }); await saved(); };
 const lastText = async () => { const d = await doc(); return d.blocks.map((b) => b.text).filter((t) => t !== undefined).join("\n").replace(/^\n+|\n+$/g, ""); };
 const domText = () => page.evaluate(() => document.querySelector("[data-edit='text']").textContent);
 
@@ -65,7 +74,7 @@ try {
     await typeKeys("a--");
     eq(await domText(), "a—", "corrected (the capital waits until the word is finished)");
     await page.keyboard.press("Control+z");
-    await delay(700);
+    await saved();
     eq((await lastText()), "a--", "one Undo takes back the dash only");
     await typeKeys("b");
     eq(await domText(), "a--b", "typing on does not re-apply the dash");
@@ -83,7 +92,7 @@ try {
     await page.keyboard.press("Enter");
     await typeKeys("___");
     await page.keyboard.press("Enter");
-    await delay(900);
+    await saved(900);
     const d = await doc();
     const rule = d.blocks.find((b) => b.extensions?.["slai.writer.rule"]);
     ok(rule, "a block carries the rule");
@@ -97,7 +106,7 @@ try {
     eq(after.map((b) => b.text).filter((t, i) => t || after[i].extensions?.["slai.writer.rule"]), ["Above", "", "Below"], "the order");
     await page.keyboard.press("Control+z");   // the typing below
     await page.keyboard.press("Control+z");   // the rule
-    await delay(900);
+    await saved(900);
     ok(!(await doc()).blocks.some((b) => b.extensions?.["slai.writer.rule"]), "the rule is gone");
   });
 

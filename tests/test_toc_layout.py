@@ -490,7 +490,7 @@ class WordAndRtf(PdfLayout):
                     if leader == "dots":
                         self.assertTrue(row["leader"], f"{tag}: leaders between the number and the text")
                         self.assertLess(max(c["x1"] for c in row["number"]), min(c["x0"] for c in row["leader"]) + 0.5)
-                        self.assertLess(max(c["x1"] for c in row["leader"]), t0 + 0.5)
+                        self.assertLess(max(c["x0"] for c in row["leader"]), t0)
             else:
                 self.assertLess(t1, n0, f"{tag}: text before the number")
                 if text_align == "left":
@@ -498,7 +498,31 @@ class WordAndRtf(PdfLayout):
                     if leader == "dots":
                         self.assertTrue(row["leader"], f"{tag}: leaders between the text and the number")
                         self.assertLess(t1, min(c["x0"] for c in row["leader"]) + 0.5)
-                        self.assertLess(max(c["x1"] for c in row["leader"]), n0 + 0.5)
+                        self.assertLess(max(c["x0"] for c in row["leader"]), n0)
+        if leader == "dots" and text_align == ("right" if position == "left" else "left"):      # otherwise there is no room for one
+            gaps = self.ink_gaps(pdf)
+            self.assertGreaterEqual(len(gaps), 2 * len(HEADINGS), f"{label}: both ends of every leader were measured")
+            self.assertGreater(min(gaps), 0.0, f"{label}: a leader dot touches the text or the number")
+
+    @staticmethod
+    def ink_gaps(pdf):
+        """The white space, in points, between the drawn outline of a leader's first and last dot and the glyph beside it. LibreOffice decides
+        how many dots fit, and versions differ by one: the dot's advance box may then reach under its neighbour while the dot itself does not."""
+        import pypdfium2
+        gaps = []
+        with pypdfium2.PdfDocument(str(pdf)) as document:
+            for page in document:
+                text, rows = page.get_textpage(), {}
+                for i in range(text.count_chars()):
+                    char = text.get_text_range(i, 1)
+                    if char.strip():
+                        x0, _, x1, _ = text.get_charbox(i, loose=False)
+                        rows.setdefault(round(text.get_charbox(i, loose=True)[1]), []).append((x0, x1, char))
+                for row in rows.values():
+                    if sum(char == "." for *_, char in row) > 5:
+                        row.sort()
+                        gaps += [b[0] - a[1] for a, b in zip(row, row[1:]) if (a[2] == ".") != (b[2] == ".")]
+        return gaps
 
     def test_libreoffice_draws_the_word_and_rtf_files_as_laid_out(self):
         for fmt in ("docx", "rtf"):

@@ -31,6 +31,7 @@ from referencing.jsonschema import DRAFT202012
 from jsonschema_specifications import REGISTRY as _SPEC_REGISTRY
 from ruamel.yaml import YAML
 
+from . import bounded_regex
 from .md_adapter import embedded_span
 from .model import DEFAULT_LIMITS, Diagnostic, Limits, Model, Node
 
@@ -357,7 +358,9 @@ def validate(model: Model, info: SchemaInfo | Any, *, scope: Node | None = None,
     for data, base in pairs:
         prefix: list[Any] = []
         try:
-            for err in itertools.islice(validator.iter_errors(data), limits.max_diagnostics):
+            with bounded_regex.limited():
+                errors = list(itertools.islice(validator.iter_errors(data), limits.max_diagnostics))
+            for err in errors:
                 path = list(err.absolute_path)
                 node, exact = _locate(model, base, path)
                 msg = err.message if len(err.message) < 300 else err.message[:297] + "…"
@@ -371,6 +374,12 @@ def validate(model: Model, info: SchemaInfo | Any, *, scope: Node | None = None,
             out.checked = False
             out.diagnostics.append(_diag(model, "error", "schema.engine_error", f"The validator could not compare these values ({type(exc).__name__}: {exc}).", root,
                                          "schema"))
+            return out
+        except bounded_regex.PatternTimeout as exc:
+            out.checked = False
+            out.diagnostics.append(_diag(model, "error", "schema.pattern_timeout", f"The pattern {exc.pattern[:40]!r} took too long to match, so "
+                                         "validation was stopped. Simplify the pattern (for example, avoid repeated parts that can match the same text).",
+                                         root, "schema"))
             return out
         except RecursionError:
             out.checked = False

@@ -7,7 +7,7 @@ import type { BorderTarget } from "./table_actions.js";
 import type { DocCtx } from "./docctx.js";
 import { customTableStyles } from "./render.js";
 import { GALLERY, OPTION_KEYS, STYLE_KEY, resolveTable, styleOptions, borderCss, type OptionKey } from "./table_style.js";
-import { checkbox, selectField } from "./widgets.js";
+import { checkbox, selectField, spokenName } from "./widgets.js";
 import type { TableData } from "./types.js";
 
 const keep = (el: HTMLElement): void => { el.addEventListener("mousedown", (e) => { if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) e.preventDefault(); }); };
@@ -19,7 +19,7 @@ const num = (value: number, min: number, max: number, step: number, label: strin
 const field = (label: string, node: HTMLElement): HTMLElement => h("label", { class: "ribbon-field", attrs: { title: label } }, h("span", { class: "ribbon-field-label", text: label }), node);
 const group = (label: string, ...nodes: HTMLElement[]): HTMLElement => h("div", { class: "ribbon-group" }, h("span", { class: "ribbon-controls" }, ...nodes), h("span", { class: "ribbon-group-label", text: label }));
 const action = (label: string, run: () => void, icon = "table", title = label): HTMLButtonElement => {
-  const b = h("button", { class: "ribbon-action", type: "button", attrs: { title, "aria-label": title } }, glyph(icon), h("span", { text: label }));
+  const b = h("button", { class: "ribbon-action", type: "button", attrs: { title, "aria-label": spokenName(label, title) } }, glyph(icon), h("span", { text: label }));
   keep(b); b.addEventListener("click", run); return b;
 };
 

@@ -28,7 +28,8 @@ kbd { font-family: var(--font-mono); font-size: .85em; padding: .05rem .35rem; b
 .fine { font-size: .82rem; color: var(--muted); margin: .4rem 0; }
 .grow { flex: 1 1 auto; min-width: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin: .8rem 0; align-items: center; }
-.check { display: flex; align-items: center; gap: .5rem; }
+.check { display: flex; align-items: center; gap: .5rem; min-height: 1.6rem; }
+.format-ribbon .check { min-height: 0; }   /* the ribbon has its own rows; a taller one would move the page */
 .check input { width: 1.1rem; height: 1.1rem; }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin: .8rem 0; align-items: end; }
 .grid-3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 1rem; margin: .8rem 0; }

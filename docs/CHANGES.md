@@ -1,5 +1,23 @@
 # Change summary
 
+## Audit of 24 December 2026
+
+* **Protected documents:** merging a clash with another program wrote the other version into version history without the document's password. It is now sealed like every other
+  version (`session.py`). Versions written that way before this change stay readable without the password until they are deleted.
+* **Nothing is replaced before it is kept:** reload, restore, merge and overwrite stop when the current text cannot be put in version history; "Overwrite" now keeps the other
+  program's version there. A merge whose other version cannot be kept changes nothing.
+* **A written file is reported as saved** when only the recent-files entry or automatic version failed; the document gets a notice instead (`session.py`).
+* **Signed documents** keep their signature when an edit is refused or changes nothing, and when a merge is only previewed.
+* **Read-only documents** refuse replies and status changes on comments, as they already refused new comments; such a change could never be saved.
+* **Assistance** stops handing over text as soon as it is switched off, and a cancelled request can no longer become ready (`assist.py`).
+* **Shared `atomic_write`** (SLAI `applications/tools/storage.py`): when renaming is refused and writing in place then fails, the old version is put back, or the complete new one
+  is kept and named. Before, both could be lost.
+* **Accessibility:** measured for the first time with axe-core (WCAG A and AA, including 2.2) on every screen, in both looks. Fixed: "Close editor" was invisible in the dark look; the ruler
+  handles were hidden from screen readers; names that left out the visible words; text on the olive panel, the document selector and the guest link below 4.5:1; buttons below 24 px.
+* **CI:** exact tools in the `release` lane, checked after installation; actions pinned to commits (`INTEGRATION_GATE.md`).
+* **Contents list in Word files:** the test measures the drawn dots, not their advance boxes, so it holds in LibreOffice 24.2 and 26.8 with no allowance.
+* **Tests:** `tests/test_preserve_on_failure.py`, `tests/test_ci_pins.py`, `tests_e2e/accessibility.mjs`.
+
 ## Structured data: JSON, YAML, Markdown (2026-12-09)
 
 Design, ADR, user guide, references, benchmarks and limits: `STRUCTURED_DATA.md`.

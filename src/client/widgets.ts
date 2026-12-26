@@ -122,3 +122,6 @@ export function fill(parent: Element, ...children: Child[]): void {
   };
   children.forEach(walk);
 }
+
+/** The accessible name of a button whose tooltip says more than its visible text: it always contains that text, so that a person who speaks it reaches the button. */
+export const spokenName = (label: string, title: string): string => (title.toLowerCase().includes(label.toLowerCase()) ? title : `${title}: ${label}`);

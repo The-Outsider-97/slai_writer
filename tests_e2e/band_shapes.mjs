@@ -54,11 +54,18 @@ async function fresh() {
   await delay(300);
 }
 
+/** Where an element is once it has stopped changing: pages and overlays are drawn again when the server's answer arrives, and have no box at that moment. */
+async function settledBox(locator, label) {
+  let box = null;
+  await until(async () => { const one = await locator.boundingBox(); await delay(200); const two = await locator.boundingBox(); if (one && two && Math.abs(one.x - two.x) < 0.5 && Math.abs(one.y - two.y) < 0.5) { box = two; return true; } return false; }, `${label} settled`);
+  return box;
+}
+
 /** The screen position of a point on a sheet, from millimetres on the page. */
 async function at(sheet, xMm, yMm) {
   await page.locator(".sheet").nth(sheet).evaluate((el) => el.scrollIntoView({ block: "start" }));
   await delay(150);
-  const box = await page.locator(".sheet").nth(sheet).boundingBox();
+  const box = await settledBox(page.locator(".sheet").nth(sheet), "the page");
   const k = box.width / 210;
   return { x: box.x + xMm * k, y: box.y + yMm * k, k };
 }
@@ -169,7 +176,7 @@ try {
     const hit = page.locator(".sheet").first().locator(`.band-hit[data-band-id="${id}"]`);
     ok(await hit.getAttribute("data-selected") === "true", "the new shape is selected");
     // move by mouse: 20 mm right, 4 mm down
-    const b0 = await hit.boundingBox();
+    const b0 = await settledBox(hit, "the shape");
     const k = b0.width / 60;
     await page.mouse.move(b0.x + b0.width / 2, b0.y + b0.height / 2); await page.mouse.down();
     await page.mouse.move(b0.x + b0.width / 2 + 10 * k, b0.y + b0.height / 2 + 2 * k, { steps: 3 });
@@ -179,7 +186,7 @@ try {
     const moved = (await items())[0];
     ok(Math.abs(moved.x_mm - (5 + 20)) < 1.2 && Math.abs(moved.y_mm - (6 + 4)) < 1.2, `moved to ${moved.x_mm}, ${moved.y_mm}`);
     // resize with the south-east handle: 10 mm wider, 4 mm taller
-    const h1 = await page.locator(".sheet").first().locator(`.band-hit[data-band-id="${id}"]`).boundingBox();
+    const h1 = await settledBox(page.locator(".sheet").first().locator(`.band-hit[data-band-id="${id}"]`), "the moved shape");
     await page.mouse.move(h1.x + h1.width - 1, h1.y + h1.height - 1); await page.mouse.down();
     await page.mouse.move(h1.x + h1.width + 5 * k, h1.y + h1.height + 2 * k, { steps: 3 });
     await page.mouse.move(h1.x + h1.width + 10 * k, h1.y + h1.height + 4 * k, { steps: 3 });
@@ -398,9 +405,7 @@ try {
     await until(async () => (await counts()).every((n) => n === 1), "on every page");
     const before = (await items())[0];
     const hit = page.locator(".sheet").nth(1).locator(".band-hit").first();
-    // the overlay is drawn again when the server's answer arrives: take the box once it has stopped changing
-    let b = null;
-    await until(async () => { const one = await hit.boundingBox(); await delay(200); const two = await hit.boundingBox(); if (one && two && Math.abs(one.x - two.x) < 0.5 && Math.abs(one.y - two.y) < 0.5) { b = two; return true; } return false; }, "the shape settled on the second page");
+    const b = await settledBox(hit, "the shape on the second page");
     const k = b.width / 60;
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
     await page.mouse.move(b.x + b.width / 2 + 5 * k, b.y + b.height / 2, { steps: 3 }); await page.mouse.move(b.x + b.width / 2 + 10 * k, b.y + b.height / 2, { steps: 3 });

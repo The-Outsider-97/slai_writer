@@ -1,0 +1,3 @@
+JSON Schema Test Suite (https://github.com/json-schema-org/JSON-Schema-Test-Suite), main branch, commit e2a68a15cd490750fd6b95e604e4054d7d978d1f (2026-11-17).
+validation/tests/*.json and validation/tests/optional/*.json, unmodified, plus validation-test-schema.json. MIT licence, see LICENSE.
+The proposals/ directory and the annotation tests are not used.

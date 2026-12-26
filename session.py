@@ -7,26 +7,32 @@ encryption all call ``src.utils.sldc``.
 """
 from __future__ import annotations
 
+import functools
+
 import copy
 import hashlib
+import logging
 import os
 import re
 import secrets
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from ..tools import slai
-from ..tools.errors import BadRequest, Conflict, DependencyMissing, Forbidden, LimitExceeded, NotFound, classify_oserror
+from ..tools.errors import AppError, BadRequest, Conflict, DependencyMissing, Forbidden, LimitExceeded, NotFound, classify_oserror
 from ..tools.storage import atomic_write
 from . import ops as O
 from . import textmodel as tm
 from .shape_validation import SHAPE_KEY, validate_shape
 from .store import WriterStore, safe_file_stem
 
+LOG = logging.getLogger("slai.writer.session")
 MAX_UNDO = 400
+MAX_REPLIES = 64          # answered operations remembered per document, for a browser that lost a reply
 COALESCE_SECONDS = 1.5
 MAX_OPEN = 24
 WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*", re.UNICODE)
@@ -87,6 +93,15 @@ class Stats:
                 self.chars += new[1]
 
 
+def exclusive(method: Callable[..., Any]) -> Callable[..., Any]:
+    """For a service method ``f(self, session, ...)`` that reads the document and then writes it: no other request comes between."""
+    @functools.wraps(method)
+    def locked(self: Any, session: "DocumentSession", *args: Any, **kwargs: Any) -> Any:
+        with session.lock:
+            return method(self, session, *args, **kwargs)
+    return locked
+
+
 class DocumentSession:
     def __init__(self, store: WriterStore, package: Any, *, path: Path | None, profile: str, password: str | None = None,
                  readonly_reason: str | None = None, notices: list[str] | None = None, origin: dict[str, Any] | None = None) -> None:
@@ -122,6 +137,7 @@ class DocumentSession:
         self.version = 0
         self.undo_stack: list[Entry] = []
         self.redo_stack: list[Entry] = []
+        self._replies: dict[str, tuple[int, dict[str, Any]]] = {}     # operation id -> (version it left, what was answered)
         self.seq = 0
         self.opened = time.time()
         self.last_edit: float | None = None
@@ -253,18 +269,44 @@ class DocumentSession:
         self.notices = [n for n in self.notices if "signed" not in n]
         self.notices.append(f"This document was signed. Your edit started revision {self.revision_no}; the signed revision is kept in version history.")
 
+    def once(self, op_id: str | None, work: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        """Run a change at most once per operation id. The browser sends the same id again when a reply was lost on the way back, and is
+        given the first answer instead of a second change. If the document has moved on since, that answer is out of date: say so."""
+        with self.lock:
+            if op_id is not None and op_id in self._replies:
+                version, reply = self._replies[op_id]
+                self._check_base(version)
+                return reply
+            reply = work()
+            if op_id is not None:
+                self._replies[op_id] = (self.version, reply)
+                while len(self._replies) > MAX_REPLIES:
+                    del self._replies[next(iter(self._replies))]
+            return reply
+
     def apply(self, op: dict[str, Any], base: int | None) -> dict[str, Any]:
         with self.lock:
             self._require_editable()
             self._check_base(base)
             self._check_locks(op)
+            signed = (self.pkg, list(self.notices)) if self.pkg.signatures else None
+            changed = False
+            try:
+                patch, changed = self._apply(op)
+                return patch
+            finally:
+                if signed is not None and not changed:          # refused, or it changed nothing: the document is still the signed one
+                    self.pkg, self.notices = signed
+
+    def _apply(self, op: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        with self.lock:
             self._leave_signed_revision()
             before_keys = set()
             undo, result, tracker = O.apply_operation(self.doc, op)
             for asset in tracker.assets.values():                  # pictures made by the operation (a structured-data element)
                 self.pkg.assets.setdefault(asset.id, asset)
             if undo.empty:
-                return self._patch(undo, result, tracker, changed=False)
+                return self._patch(undo, result, tracker, changed=False), False
             if tracker.structural or op["op"] in ("page_setup", "meta", "style_define", "reference_put", "reference_delete", "embed_put",
                                                   "embed_delete", "section_break", "inline_object", "span", "figure_set", "shape_set", "equation_set",
                                                   "batch", "table_edit", "ext_set", "block_set", "rule_insert", "rule_set", "structured_insert", "structured_set"):
@@ -282,7 +324,7 @@ class DocumentSession:
             self.dirty = True
             self.recovery_dirty = True
             self.stats.update(self.doc, tracker.touched | set(undo.blocks), full=tracker.structural and len(tracker.touched) > 200)
-            return self._patch(undo, result, tracker, changed=True)
+            return self._patch(undo, result, tracker, changed=True), True
 
     def _push(self, entry: Entry, op: dict[str, Any], now: float) -> None:
         if self.undo_stack and entry.undo.typing and op["op"] == "text":
@@ -367,6 +409,7 @@ class DocumentSession:
 
     def reply_comment(self, thread_id: str, text: str, author: str) -> dict[str, Any]:
         with self.lock:
+            self._require_editable()                            # a read-only document cannot be saved, so the reply would be lost
             try:
                 self.pkg = sldc().reply_to_thread(self.pkg, thread_id, text, author=author)
             except sldc().SLDCError as exc:
@@ -375,6 +418,7 @@ class DocumentSession:
 
     def set_comment_status(self, thread_id: str, status: str, by: str) -> dict[str, Any]:
         with self.lock:
+            self._require_editable()
             try:
                 self.pkg = sldc().set_thread_status(self.pkg, thread_id, status, by=by)
             except sldc().SLDCError as exc:
@@ -438,6 +482,12 @@ class DocumentSession:
             self.last_snapshot_at = time.time()
             return row
 
+    def _keep_copy(self, label: str) -> None:
+        """Put the document as it is now in version history before something replaces it. If that is not possible, nothing is replaced."""
+        if self.snapshot("auto", label) is None:
+            raise BadRequest("Your current text could not be kept in version history, so nothing was changed.",
+                             hint="Copy the text you need, then try again.")
+
     def create_version(self, label: str, author: str | None = None) -> dict[str, Any]:
         """A named version: snapshot what exists, then start the next revision so later edits are new work."""
         with self.lock:
@@ -458,7 +508,7 @@ class DocumentSession:
             if row["doc_id"] != self.doc_id:
                 raise BadRequest("That version belongs to a different document.")
             old = load_bytes(data, self.password)
-            self.snapshot("auto", f"Before restoring revision {row['revision_no']}")
+            self._keep_copy(f"Before restoring revision {row['revision_no']}")
             moved = sldc().next_revision(self.pkg, author=author, note=f"Restored revision {row['revision_no']} ({row['created'][:16]})")
             restored = old.copy()
             restored.document["revision"] = moved.document["revision"]
@@ -559,8 +609,6 @@ class DocumentSession:
         nothing changes; with it, our text is kept where both sides differ and their version is saved to version history."""
         with self.lock:
             self._require_editable()
-            if self.pkg.signatures:
-                self._leave_signed_revision()
             try:
                 merged, conflicts = sldc().merge_packages(base, self.pkg, theirs, author=author, note=label)
             except sldc().SLDCError as exc:
@@ -568,14 +616,11 @@ class DocumentSession:
             report = self._merge_report(conflicts, self.pkg, theirs)
             if conflicts and not accept_conflicts:
                 return {"applied": False, "conflicts": report, "message": f"{len(conflicts)} place(s) were changed in both copies. Nothing was merged yet."}
-            self.snapshot("auto", f"Before merging: {label}")
             if conflicts:
-                try:
-                    self.store.add_snapshot(self.doc_id, sldc().dumps_package(theirs), kind="merge", label=f"Other version: {label}",
-                                            revision_id=sldc().revision_id(theirs), revision_no=(theirs.document.get("revision") or {}).get("number"),
-                                            words=0, signed=bool(theirs.signatures), encrypted=False)
-                except sldc().SLDCError:
-                    pass
+                self._keep_other(theirs, f"Other version: {label}")
+            if self.pkg.signatures:
+                self.snapshot("signed", f"Signed revision {self.revision_no}", force=False)
+            self._keep_copy(f"Before merging: {label}")
             self.pkg = merged
             self.undo_stack.clear()
             self.redo_stack.clear()
@@ -586,13 +631,25 @@ class DocumentSession:
             self.notices = [f"Merged: {label}." + (f" {len(conflicts)} conflicting place(s) kept your text; the other version is in version history." if conflicts else "")]
             return {"applied": True, "conflicts": report, "state": self.state()}
 
+    def _keep_other(self, theirs: Any, label: str) -> None:
+        """Put another copy of this document in its version history, sealed with this document's password when it has one."""
+        self.store.add_snapshot(self.doc_id, self.to_bytes(theirs), kind="merge", label=label, revision_id=self._rid(theirs),
+                                revision_no=(theirs.document.get("revision") or {}).get("number"), words=0, signed=bool(theirs.signatures),
+                                encrypted=self.encrypted)
+
     def resolve_external(self, action: str, *, author: str | None = None, accept_conflicts: bool = False) -> dict[str, Any]:
         """The file changed on disk while this document had unsaved edits. ``merge``, ``keep_both``, ``overwrite`` or ``reload``."""
         with self.lock:
             if self.path is None:
                 raise BadRequest("This document has no file yet.")
             if action == "overwrite":
-                self.snapshot("auto", "Before overwriting the other program's changes")
+                self._require_editable()
+                try:
+                    theirs = self._disk_package()
+                except AppError as exc:                         # gone, damaged or under another password: there is no version to keep
+                    LOG.warning("The other version could not be read before it was overwritten: %s", type(exc).__name__)
+                else:
+                    self._keep_other(theirs, "Other program's version, before it was overwritten")
                 return self.save(force=True)
             if action == "keep_both":
                 target = self.path.with_name(f"{self.path.stem} (my changes){self.path.suffix}")
@@ -607,7 +664,7 @@ class DocumentSession:
                 return {**self.save_result(), "keptBoth": True, "name": target.name}
             theirs = self._disk_package()
             if action == "reload":
-                self.snapshot("auto", "Before reloading from disk")
+                self._keep_copy("Before reloading from disk")
                 self.pkg = theirs
                 self.base = theirs.copy()
                 self.undo_stack.clear()
@@ -624,18 +681,26 @@ class DocumentSession:
                 return out
             raise BadRequest("Choose merge, keep both, overwrite or reload.")
 
-    def _after_save(self, data: bytes) -> None:
+    def _after_save(self, data: bytes, *, claim: bool = False) -> None:
         self.disk = self._disk_state(self.path) if self.path else None
         self.dirty = False
         self.recovery_dirty = False
         self.saved_at = time.time()
         self.base = self.pkg.copy()
         self.discard_recovery()
-        if self.path:
-            self.store.touch_recent(self.path, doc_id=self.doc_id, title=self.title, size=len(data), revision=self._rid(),
-                                    profile=self.profile)
-        if time.time() - self.last_snapshot_at > 600:
-            self.snapshot("auto", "Autosnapshot")
+        note = "Your document is saved, but Writer could not update its own list of recent files and versions. Check the space on the drive with Writer's data."
+        self.notices = [n for n in self.notices if n != note]
+        try:
+            if claim:
+                self.store.claim(self.doc_id, self.profile)
+            if self.path:
+                self.store.touch_recent(self.path, doc_id=self.doc_id, title=self.title, size=len(data), revision=self._rid(),
+                                        profile=self.profile)
+            if time.time() - self.last_snapshot_at > 600:
+                self.snapshot("auto", "Autosnapshot")
+        except (AppError, OSError, sqlite3.Error) as exc:       # the file is already written: never report that save as failed
+            LOG.warning("Saved, but the library entry or automatic version was not written: %s", exc, exc_info=exc)
+            self.notices.append(note)
 
     def save_result(self) -> dict[str, Any]:
         return {"saved": True, "path": str(self.path), "savedAt": self.saved_at, "dirty": self.dirty, "bytes": self.disk[1] if self.disk else None,
@@ -658,8 +723,7 @@ class DocumentSession:
             self.path = path
             self.readonly_reason = None
             self.origin = {}
-            self.store.claim(self.doc_id, self.profile)
-            self._after_save(data)
+            self._after_save(data, claim=True)
             return self.save_result()
 
     def rename(self, stem: str) -> dict[str, Any]:

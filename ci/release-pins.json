@@ -1,0 +1,11 @@
+{
+  "slai": "b152d955bb33623b1c6a22c7534b3e2f7feba1db",
+  "documaster": "d9073a7da7a9c9ab0c07d15732099e814668ea54",
+  "playwright": "1.63.0",
+  "axe": "4.14.1",
+  "python": {"Linux": "3.12.16", "Windows": "3.12.10"},
+  "node": "22.24.0",
+  "libreoffice": {"Linux": "24.2.7", "Windows": "26.8.3"},
+  "windows": {"libreoffice-fresh": "26.8.3", "poppler": "26.9.0"},
+  "latest": {"slai": "SLAI-v.2.5", "documaster": "main"}
+}

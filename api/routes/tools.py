@@ -227,7 +227,7 @@ def proof(app, req: Request):
     blocks = body.get("blocks")
     kinds = tuple(k for k in (body.get("kinds") or ("spelling", "grammar", "style")) if k in ("spelling", "grammar", "style")) or ("spelling", "grammar")
     return app.assist.proofread(session_of(app, req), kinds, [str(b) for b in blocks][:500] if isinstance(blocks, list) else None, language=_language(body),
-                                retry=flag(body, "retry", False))
+                                retry=flag(body, "retry", False), wait=False)
 
 
 def _language(body: dict[str, Any]) -> str | None:

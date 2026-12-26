@@ -14,6 +14,7 @@ import { signaturesScreen } from "./screens/signatures.js";
 import { signScreen, verifyScreen as verifySignatureScreen } from "./screens/signing.js";
 import { versionsScreen } from "./screens/versions.js";
 import { h } from "./kit.js";
+import { holdingAnywhere } from "./model.js";
 
 /** The shared start-up loader (tools/web/startup) shows these stages; once it is gone nobody listens. */
 const reportStartup = (message: string, progress: number): void => { window.dispatchEvent(new CustomEvent("slai:startup-update", { detail: { message, progress } })); };
@@ -44,7 +45,7 @@ app.register("sign", (a, r) => signScreen(a, r), "shell");
 app.register("doc", (a, r) => docScreen(a, r), "own");
 
 window.addEventListener("beforeunload", (event) => {
-  if ([...app.docs.values()].some((d) => d.dirty)) { event.preventDefault(); }
+  if (holdingAnywhere() || [...app.docs.values()].some((d) => d.dirty)) { event.preventDefault(); }
 });
 
 /** The shared start-up loader (tools/web/startup) waits for one of these two events. */

@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Front-end packages, compiled tests and pictures of failed browser tests
+node_modules/
+.test-out/
+tests_e2e/failures/

@@ -2,9 +2,9 @@
  *  sends them through the editor (never touching the DOM itself), so undo, redo, history and conflict detection treat them all alike. */
 import { announce, toast } from "./kit.js";
 import type { Editor, Pt, Sel } from "./editor.js";
-import { api, errorText } from "./net.js";
+import { errorText } from "./net.js";
 import { analyzeMarkdownTable, MM_PX, toCodepoints, typedTableStart } from "./textops.js";
-import { layerList, type LayerRow } from "./model.js";
+import { layerList, type LayerRow, unreachable } from "./model.js";
 import type { Block, DocState, Op, Patch, Span, TableData } from "./types.js";
 import { TEXT_TYPES } from "./types.js";
 import { RULE_KEY } from "./rule_look.js";
@@ -83,6 +83,7 @@ function formatOp(target: FormatTarget, props: Record<string, unknown>, unset: s
 async function guarded<T>(ed: Editor, work: () => Promise<T>): Promise<T | undefined> {
   try { return await work(); } catch (error) {
     const stale = (error as { details?: { kind?: string } }).details?.kind === "stale_version";
+    if (unreachable(error)) { ed.failed(error); return undefined; }       // kept by the queue and sent again
     if (!stale) toast(errorText(error), { kind: "error" });
     ed.events.emit({ type: "error", error });
     return undefined;
@@ -94,11 +95,7 @@ export async function undoRedo(ed: Editor, direction: "undo" | "redo", count = 1
   await guarded(ed, async () => {
     await ed.flush();
     if (direction === "undo" && count === 1) ed.autocorrect.beforeUndo();                    // taking back a correction: it must not be made again
-    const reply = await ed.queue.run(async () => {
-      const r = await api.post<{ patch?: Patch; state?: DocState }>(`/docs/${encodeURIComponent(ed.sid)}/${direction}`, { count, base: ed.model.version });
-      if (r.patch) ed.applyExternalPatch(r.patch);
-      return r;
-    });
+    const reply = await ed.queue.submit<{ patch?: Patch; state?: DocState }>(direction, { count }, { op: direction });
     if (reply.state) await ed.resync(reply.state);
     const first = reply.patch ? Object.keys(reply.patch.blocks).find((id) => ed.model.block(id)) : undefined;
     if (first && ed.isText(first)) ed.focusBlock(first);

@@ -11,7 +11,7 @@ import difflib
 import re
 from typing import Any
 
-from . import structured_service as S
+from .structured_gate import service as S
 from .structured.model import Diagnostic
 
 _FENCE = re.compile(r"\A\s*```[A-Za-z0-9_+-]*[ \t]*\n(.*?)\n?```\s*\Z", re.S)

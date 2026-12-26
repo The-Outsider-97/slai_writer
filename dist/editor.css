@@ -79,12 +79,12 @@
 .tbtn:disabled, .tmore:disabled { opacity: .32; cursor: default; }
 .hist { display: inline-flex; align-items: center; }
 .hist .tbtn .dico { width: 24px; height: 24px; }
-.tmore { display: inline-grid; place-items: center; width: 20px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #333; min-height: 0; box-shadow: none; }
+.tmore { display: inline-grid; place-items: center; width: 24px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #333; min-height: 0; box-shadow: none; }
 .tmore .chev { width: 12px; height: 12px; }
 .tmore.close .cross { width: 14px; height: 14px; }
 .dirty-dot { position: absolute; right: 3px; top: 4px; width: 9px; height: 9px; border-radius: 50%; background: #e08a00; border: 2px solid #fefefe; box-sizing: content-box; }
 .dirty-dot[hidden] { display: none; }
-.docsel { display: inline-flex; align-items: center; gap: 8px; max-width: 15rem; min-height: 0; height: 32px; padding: 0 10px; border: 2px solid #cfcfcf; border-radius: 10px; background: #fefefe; color: #8a8a8a; font-size: .84rem; box-shadow: none; }
+.docsel { display: inline-flex; align-items: center; gap: 8px; max-width: 15rem; min-height: 0; height: 32px; padding: 0 10px; border: 2px solid #cfcfcf; border-radius: 10px; background: #fefefe; color: #6f6f6f; font-size: .84rem; box-shadow: none; }
 .docsel .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .docsel .chev { width: 13px; height: 13px; color: #444; }
 .fileline { display: inline-flex; align-items: center; gap: 8px; min-width: 0; margin-left: 6px; }
@@ -134,18 +134,18 @@
 .format-ribbon .iconbtn:disabled, .format-ribbon :is(input, select):disabled { opacity: .4; cursor: not-allowed; }
 .format-ribbon :is(input, select) { min-height: 30px; height: 30px; border: 1px solid #d4d4d4; background: white; color: #333; border-radius: 6px; font-size: 12px; padding: 2px 5px; box-shadow: none; }
 .format-ribbon .ribbon-family { width: 122px; }
-.format-ribbon .ribbon-font-picker { width: 19px; padding: 0; margin-left: -3px; }
+.format-ribbon .ribbon-font-picker { width: 24px; padding: 0; margin-left: -3px; }
 .format-ribbon .ribbon-scope { width: 102px; }
 .format-ribbon .ribbon-size { width: 51px; }
 .format-ribbon select[aria-label='Paragraph style'] { width: 103px; }
 .format-ribbon .ribbon-line { width: 68px; }
 .format-ribbon .ribbon-colour { display: flex; align-items: center; gap: 1px; }
 .format-ribbon input[type=color] { width: 27px; height: 30px; padding: 2px; }
-.format-ribbon .ribbon-colour .iconbtn { width: 16px; font-size: 15px; }
+.format-ribbon .ribbon-colour .iconbtn { width: 24px; font-size: 15px; }
 .format-ribbon .ribbon-number { display: inline-flex; align-items: center; gap: 2px; color: #656565; font-size: 11px; }
 .format-ribbon .ribbon-spacing { width: 46px; }
 .format-ribbon .ribbon-tracking { width: 48px; }
-.format-ribbon .ribbon-inline-spacing .iconbtn { width: 14px; height: 22px; font-size: 15px; padding: 0; }
+.format-ribbon .ribbon-inline-spacing .iconbtn { width: 24px; height: 24px; font-size: 15px; padding: 0; }
 .format-ribbon .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
   clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 640px) {
@@ -272,7 +272,7 @@
 .ptab[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .ppanel, .ptab, .sheet { transition: none !important; } }
 .ppanel.red { background: rgba(128, 24, 24, .92); border-radius: 24px 0 0 24px; padding-right: 28px; }
-.ppanel.yellow { background: rgba(112, 100, 28, .92); border-radius: 0 24px 24px 0; padding-left: 28px; }
+.ppanel.yellow { background: rgba(112, 100, 28, .92); border-radius: 0 24px 24px 0; padding-left: 28px; color: #fff; --text: #fff; --muted: rgba(255, 255, 255, .95); --ctl-bg: rgba(0, 0, 0, .2); }   /* 4.5:1 on this colour needs white text and darker, not lighter, buttons */
 .ppanel.embed { background: #393939; border-radius: 0 0 20px 20px; padding: 30px 22px 26px; --surface-2: #2c2c2c; overflow: auto; }
 .ppanel .pcontent { display: block; }
 .ppanel h2, .ppanel h3 { margin: .2rem 0 .6rem; font-size: .92rem; font-weight: 600; }
@@ -523,7 +523,7 @@
 /* ---------------------------------------------------------------------------------------------------------------- Structured Data
    The dock below the page (node diagram, tree, schema diagram, source) and the ribbon fields. The three picture themes mirror the server's
    renderer (structured/render.py): light, dark and print are chosen by data-theme, never by the page's own colour scheme. */
-.sd-dock { flex: 0 0 auto; height: min(46vh, 520px); min-height: 240px; display: flex; flex-direction: column; border-top: 2px solid #296bc4; background: #ffffff; color: #1a1a1a; resize: vertical; overflow: hidden; }
+.sd-dock { flex: 0 0 auto; height: min(46vh, 520px); min-height: 240px; display: flex; flex-direction: column; border-top: 2px solid #296bc4; background: #ffffff; color: #1a1a1a; color-scheme: light; --text: #1a1a1a; --accent-ink: #1d4f91; resize: vertical; overflow: hidden; }
 .sd-dock[hidden] { display: none; }
 .sd-head { display: flex; align-items: center; gap: 12px; padding: 4px 10px; border-bottom: 1px solid #d0d0d0; background: #f4f4f4; flex-wrap: wrap; }
 .sd-title { font-size: 13px; }

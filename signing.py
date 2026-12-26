@@ -24,7 +24,7 @@ from ..tools.errors import BadRequest, Conflict, DependencyMissing, Forbidden, L
 from ..tools.validation import new_id, utc_now
 from .dependencies import installed, require
 from .protect import unwrap_with_passphrase, wrap_with_passphrase
-from .session import DocumentSession, load_bytes, sldc
+from .session import DocumentSession, exclusive, load_bytes, sldc
 
 MIN_PASSPHRASE = 10
 MAX_MARK_BYTES = 2 * 1024 * 1024
@@ -337,6 +337,7 @@ class SigningService:
         """Pictures saved as a guest can move to an account when the person signs in (only on request)."""
         return self.store.db.execute("UPDATE sig_marks SET profile=? WHERE profile=?", (to_profile, from_profile)).rowcount
 
+    @exclusive
     def place(self, session: DocumentSession, profile: str, mark_id: str, after_block: str | None, width_mm: float = 45.0) -> dict[str, Any]:
         """Put a signature picture into the document as a clearly-labelled figure. It remains a picture, however it is placed."""
         row = self.store.db.row("SELECT * FROM sig_marks WHERE id=? AND profile=?", (mark_id, profile))

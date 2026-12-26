@@ -265,8 +265,8 @@ class AssistIntegration(Workbench):
         super().setUp()
         self.app.root = ROOT
         self.app.settings.data_dir = self.root / "data"
-        self.app.user_dictionary = lambda: App.user_dictionary(self.app)
-        self.app.add_user_word = lambda w: App.add_user_word(self.app, w)
+        self.app.user_dictionary = lambda profile: App.user_dictionary(self.app, profile)
+        self.app.add_user_word = lambda w, profile: App.add_user_word(self.app, w, profile)
 
     def assist(self):
         lex = P.Proofreader(slai_root=ROOT).lexicon("en")           # a stand-in for SLAI's checker that knows what the shared word list knows

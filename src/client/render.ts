@@ -155,7 +155,7 @@ export function fillText(el: HTMLElement, ctx: RenderContext, block: Block): voi
 
 function textElement(block: Block, ctx: RenderContext): HTMLElement {
   const tag = block.type === "heading" ? (`h${Math.min(6, Math.max(1, block.attributes?.level ?? 1))}` as "h1") : block.type === "quote" ? "blockquote" : block.type === "code" ? "pre" : block.type === "list_item" ? "div" : "p";
-  const el = h(tag, { class: `txt t-${block.type}`, attrs: { "data-edit": "text", contenteditable: ctx.readOnly ? "false" : EDIT_MODE, spellcheck: "false", "aria-multiline": "true", tabindex: "0" } });
+  const el = h(tag, { class: `txt t-${block.type}`, attrs: { "data-edit": "text", contenteditable: ctx.readOnly ? "false" : EDIT_MODE, spellcheck: "false", tabindex: "0" } });
   if (block.type === "list_item") el.setAttribute("role", "listitem");
   if (block.type === "code") el.setAttribute("data-lang", String(block.attributes?.language ?? ""));
   if (block.type === "heading") el.setAttribute("aria-level", String(block.attributes?.level ?? 1));
@@ -260,7 +260,7 @@ function figureElement(block: Block, ctx: RenderContext): HTMLElement {
   const img = h("img", { class: "fig-img", attrs: { src: fig ? assetUrl(ctx.sid, fig.asset) : null, alt: fig?.decorative ? "" : fig?.alt ?? "", draggable: "false" } });
   const frame = h("div", { class: "fig-frame" }, img);
   const box = h("div", { class: "fig-box" }, frame);
-  const cap = h("figcaption", { class: "cap", attrs: { "data-edit": "caption", contenteditable: ctx.readOnly ? "false" : EDIT_MODE, "aria-label": "Caption", tabindex: "0", "data-placeholder": "Add a caption" }, text: block.text });
+  const cap = h("figcaption", { class: "cap", attrs: { "data-edit": "caption", contenteditable: ctx.readOnly ? "false" : EDIT_MODE, tabindex: "0", "data-placeholder": "Add a caption" }, text: block.text });
   const figure = h("figure", { class: `fig align-${fig?.align ?? "center"}` }, box, cap);
   if (fig) {
     const maxPx = (ctx.contentMm?.(block.section) ?? 0) * MM_PX;
