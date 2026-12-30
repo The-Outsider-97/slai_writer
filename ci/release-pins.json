@@ -1,6 +1,6 @@
 {
-  "slai": "ef4075799823b4e0b8694377e7a66cca9d207768",
-  "documaster": "f16a3bdf546c99bec365a92064290ac4a2ff1f84",
+  "slai": "54a4603957df9ace331f41735537f1ebd0e868d4",
+  "documaster": "c1261146d506d43860400d41119fec01bb066742",
   "playwright": "1.63.0",
   "axe": "4.14.1",
   "python": {"Linux": "3.12.16", "Windows": "3.12.10"},

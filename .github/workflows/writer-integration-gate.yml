@@ -96,8 +96,19 @@ jobs:
           $poppler = (Get-ChildItem "C:\ProgramData\chocolatey\lib\poppler" -Recurse -Filter pdftoppm.exe | Select-Object -First 1).DirectoryName
           if (-not $poppler) { throw "poppler's pdftoppm.exe was not found" }
           Add-Content $env:GITHUB_PATH $poppler
-          # LibreOffice's folder holds a python.exe of its own. The last line added is searched first, so the chosen Python stays `python`.
-          Add-Content $env:GITHUB_PATH $env:pythonLocation
+
+      # After LibreOffice: its Windows folder holds a python.exe of its own, and what is added to the PATH last is searched first. An environment of its own also
+      # leaves out what GitHub's Python comes with (pipx and more on Windows), which is no part of the release.
+      - name: Use the chosen Python, in an empty environment
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            "$pythonLocation/python" -m venv "$RUNNER_TEMP/gate"
+            echo "$RUNNER_TEMP\\gate\\Scripts" >> "$GITHUB_PATH"
+          else
+            "$pythonLocation/bin/python" -m venv "$RUNNER_TEMP/gate"
+            echo "$RUNNER_TEMP/gate/bin" >> "$GITHUB_PATH"
+          fi
 
       - name: Install Python dependencies
         run: |

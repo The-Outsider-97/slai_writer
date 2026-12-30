@@ -201,7 +201,7 @@ class Manuscript(Workbench):
         preview = self.ex.page_sizes(s)
         self.assertEqual(len(preview["pages"]) if "pages" in preview else preview["total"], pdf_pages)
         for number in (1, 2, 5, pdf_pages):
-            picture = self.ex.page_image(s, number, 600)
+            picture = self.ex.page_image(s, number, 1240)
             self.assertEqual(picture[:8], b"\x89PNG\r\n\x1a\n")
             from PIL import Image
             with Image.open(io.BytesIO(picture)) as image:
@@ -234,13 +234,15 @@ class Manuscript(Workbench):
         self.assertEqual(set(mirrored) & {34, 16}, {34, 16}, f"the Word file keeps the inside and outside margins, alternating: {sorted(set(mirrored))}")
 
     def rendered_geometry(self, data):
-        """For each page: the left, top, right and bottom of the dark ink in millimetres, from poppler's rasterisation of the PDF."""
+        """For each page: the left, top, right and bottom of the dark ink in millimetres, from poppler's rasterisation of the PDF.
+
+        150 dpi: at 60 the page number in the footer is so faint that whether it counts as ink depends on the font."""
         from PIL import Image
         out = []
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "in.pdf"
             source.write_bytes(data)
-            subprocess.run(["pdftoppm", "-r", "60", "-gray", "-png", str(source), str(Path(tmp) / "p")], check=True, capture_output=True, timeout=120)
+            subprocess.run(["pdftoppm", "-r", "150", "-gray", "-png", str(source), str(Path(tmp) / "p")], check=True, capture_output=True, timeout=120)
             for path in sorted(Path(tmp).glob("p-*.png")):
                 with Image.open(path) as image:
                     out.append(self.ink_box_mm(image.convert("L"), 210))
