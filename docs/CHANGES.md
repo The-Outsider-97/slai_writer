@@ -10,7 +10,7 @@
 * **Protected documents:** versions stored without the password can be found and sealed (`OPERATIONS.md`, section 7; `session.seal_history`, `store.seal_snapshot`).
 * **Release gate:** it had never tested Windows. LibreOffice's folder on the PATH put LibreOffice's own Python 3.13 in front of the chosen one, and `soffice --version` in a Windows shell never returned.
   Both are fixed, and `ci/record.py` now refuses another Python than the chosen one. The pins point at SLAI and Documaster commits that hold what Writer needs.
-* **Tests:** small tests merged into fewer with the same checks (905 to 719 test methods).
+* **Tests:** small tests merged into fewer with the same checks (905 to 715 test methods, before the four new ones).
 
 ## Audit of 24 December 2026
 
