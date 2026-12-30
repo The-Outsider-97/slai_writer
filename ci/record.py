@@ -1,8 +1,8 @@
 """Write down exactly what a gate job tested: the three commits, the interpreter, every installed package and the outside tools.
 
-    python record.py --out manifest.json --mode release --expect-slai SHA --expect-documaster SHA   (run from the SLAI checkout)
+    python record.py --out manifest.json --mode release --expect-slai SHA --expect-documaster SHA --expect-writer SHA --expect-python 3.12   (run from the SLAI checkout)
 
-Exits non-zero if a checkout is not at the commit the run resolved or, in ``release`` mode, if the interpreter, LibreOffice or any installed
+Exits non-zero if a checkout is not at the commit the run resolved, if another Python than the chosen one answers to ``python`` or, in ``release`` mode, if the interpreter, LibreOffice or any installed
 package is not the version in release-pins.json and constraints-release.txt."""
 from __future__ import annotations
 
@@ -37,6 +37,10 @@ def normal(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def runs_on(version: str, chosen: str) -> bool:
+    return f"{version}.".startswith(f"{chosen}.")
+
+
 def differences(manifest: dict, pins: dict, pinned: dict[str, str], system: str) -> list[str]:
     """What was installed that the release pins do not describe."""
     found = []
@@ -58,6 +62,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expect-slai", required=True)
     parser.add_argument("--expect-documaster", required=True)
     parser.add_argument("--expect-writer", required=True)
+    parser.add_argument("--expect-python", required=True, help="the version the job chose, such as 3.12.10, or 3.12 for any 3.12")
     parser.add_argument("--root", type=Path, default=Path("."), help="the SLAI checkout")
     args = parser.parse_args(argv)
     places = {"slai": args.root, "writer": args.root / "applications" / "slai_writer", "documaster": args.root / "applications" / "Documaster"}
@@ -76,6 +81,9 @@ def main(argv: list[str] | None = None) -> int:
     wrong = [n for n, want in (("slai", args.expect_slai), ("documaster", args.expect_documaster), ("writer", args.expect_writer)) if commits[n] != want]
     for name in wrong:
         print(f"{name} is at {commits[name]}, not at the commit this run resolved", file=sys.stderr)
+    if not runs_on(manifest["python"], args.expect_python):
+        wrong.append("python")
+        print(f"This is Python {manifest['python']} ({sys.executable}), not the {args.expect_python} this job chose", file=sys.stderr)
     here = Path(__file__).parent
     drift = [] if args.mode != "release" else differences(
         manifest, json.loads((here / "release-pins.json").read_text(encoding="utf-8")), constraints(here / "constraints-release.txt"), platform.system())

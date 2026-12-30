@@ -1,5 +1,16 @@
 # Change summary
 
+## 30 December 2026
+
+* **Text boxes and shapes:** every change sends the whole shape. A resize, pin, colour or other change made while typed text was still on its way to the server put the older text back. A
+  change is now moved onto the newest shape just before it is sent (`shape.ts`, `Editor.op`). A box is not drawn again while someone types in it, which used to end the typing.
+* **Typing right after a paragraph shortcut** (new page, heading, list, alignment, indent, move) could lose characters or put them in another paragraph. These shortcuts now hold the keys
+  that follow, as Enter already did (`input.ts`).
+* **Protected documents:** versions stored without the password can be found and sealed (`OPERATIONS.md`, section 7; `session.seal_history`, `store.seal_snapshot`).
+* **Release gate:** it had never tested Windows. LibreOffice's folder on the PATH put LibreOffice's own Python 3.13 in front of the chosen one, and `soffice --version` in a Windows shell never returned.
+  Both are fixed, and `ci/record.py` now refuses another Python than the chosen one. The pins point at SLAI and Documaster commits that hold what Writer needs.
+* **Tests:** small tests merged into fewer with the same checks (905 to 719 test methods).
+
 ## Audit of 24 December 2026
 
 * **Protected documents:** merging a clash with another program wrote the other version into version history without the document's password. It is now sealed like every other

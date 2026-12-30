@@ -78,6 +78,8 @@ Every route is under `/api`, loopback only, requires the session cookie and (for
 | POST | `/api/docs/{sid}/external` | `doc_external` |
 | GET | `/api/docs/{sid}/external` | `doc_external_status` |
 | GET | `/api/docs/{sid}/versions` | `versions` |
+| POST | `/api/docs/{sid}/versions/protect` | `versions_protect` |
+| GET | `/api/versions/unsealed` | `versions_unsealed` |
 | POST | `/api/docs/{sid}/versions` | `version_create` |
 | POST | `/api/docs/{sid}/versions/{vid}/restore` | `version_restore` |
 | POST | `/api/docs/{sid}/versions/{vid}/open` | `version_open` |

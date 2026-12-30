@@ -2,14 +2,15 @@
 import type { App, Screen } from "../app.js";
 import { api } from "../net.js";
 import { buildShell } from "../shell.js";
-import { clear, confirmDialog, formatBytes, glyph, h, promptDialog, toast } from "../kit.js";
+import { withPassword } from "../fileops.js";
+import { clear, confirmDialog, formatBytes, glyph, h, plural, promptDialog, toast } from "../kit.js";
 import type { DocState, VersionRow } from "../types.js";
 import { button, emptyState, notice, run, statusBadge, when, fill } from "../widgets.js";
 import { showCompare } from "./signing.js";
 
-interface VersionsData { versions: VersionRow[]; current: { number: number; id: string; history: number } }
+interface VersionsData { versions: VersionRow[]; current: { number: number; id: string; history: number }; unsealed: number }
 
-const KIND: Record<string, string> = { manual: "Named version", auto: "Automatic (before a risky change)", signed: "Signed revision", save: "Saved", import: "Imported" };
+const KIND: Record<string, string> = { manual: "Named version", auto: "Automatic (before a risky change)", signed: "Signed revision", save: "Saved", import: "Imported", merge: "The other version of a clash or merge" };
 
 export async function versionsScreen(app: App, route: { sid?: string }): Promise<Screen> {
   const sid = route.sid ?? "";
@@ -22,8 +23,24 @@ export async function versionsScreen(app: App, route: { sid?: string }): Promise
 
   const reload = async (): Promise<void> => { data = await api.get<VersionsData>(`/docs/${encodeURIComponent(sid)}/versions`); paint(); };
 
+  const protect = h("button", { class: "btn small", type: "button", text: "Protect these versions" });
+  protect.addEventListener("click", () => { void run(protect, async () => {
+    const done = await withPassword("Protect earlier versions", (password) => api.post<{ sealed: number; failed: number; plainFilesLeft: number }>(`/docs/${encodeURIComponent(sid)}/versions/protect`, { password: password ?? "" }));
+    if (!done) return;
+    const left = done.failed + done.plainFilesLeft;
+    toast(left ? `${plural(done.sealed, "version")} protected. ${left} could not be finished and ${left === 1 ? "was" : "were"} left as before; close other programs that use Writer's data and try again.`
+      : "Every version of this document now needs its password.", { kind: left ? "error" : "ok" });
+    await reload();
+  }); });
+  const warning = h("div", { attrs: { "aria-live": "polite" } });
+
   const paint = (): void => {
     clear(list);
+    clear(warning);
+    if (data.unsealed) warning.appendChild(h("section", { class: "notice warn", attrs: { role: "region", "aria-label": "Versions without the password" } }, glyph("alert"), h("div", {},
+      h("strong", { text: `${plural(data.unsealed, "stored version")} of this protected document can be opened without its password. ` }),
+      "Protecting them keeps every version and seals it with this document's password. Copies that already left Writer's data folder, such as backups, cloud copies or files someone else has, cannot be protected afterwards, and a deleted file can sometimes be recovered from the drive.",
+      h("div", { class: "actions" }, protect))));
     if (!data.versions.length) { list.appendChild(emptyState("No saved versions yet.", "Versions are made when you create one, before a restore, and when a revision is signed. Your document is not at risk: it is saved as a file as usual.")); return; }
     const body = h("tbody");
     for (const v of data.versions) {
@@ -42,7 +59,7 @@ export async function versionsScreen(app: App, route: { sid?: string }): Promise
         h("th", { scope: "row", text: v.label || `Revision ${v.revision}` }),
         h("td", { text: `Revision ${v.revision}` }), h("td", { text: when(v.created) }), h("td", { text: KIND[v.kind] ?? v.kind }),
         h("td", { text: `${v.words.toLocaleString()} words · ${formatBytes(v.bytes)}` }),
-        h("td", {}, v.signed ? statusBadge("Signed", "ok") : null, v.encrypted ? statusBadge("Protected", "idle") : null),
+        h("td", {}, v.signed ? statusBadge("Signed", "ok") : null, v.encrypted ? statusBadge("Protected", "idle") : data.unsealed ? statusBadge("No password", "warn") : null),
         h("td", { class: "row-actions" }, open, compare, restore)));
     }
     list.appendChild(h("table", { class: "docs" }, h("thead", {}, h("tr", {}, ["Version", "Revision", "Created", "Kind", "Size", "Flags", "Actions"].map((t) => h("th", { scope: "col", text: t })))), body));
@@ -64,7 +81,7 @@ export async function versionsScreen(app: App, route: { sid?: string }): Promise
       button("Create named version", create, "primary", "plus"),
       button("Verify signature", () => { app.go({ name: "verify-signature", sid }); }, "", "shield"),
       button("Back to the document", () => { app.go({ name: "doc", sid }); }, "", "chevron-left")),
-    list);
+    warning, list);
   paint();
   void glyph;
   return { el: shell.el, destroy: shell.dispose };

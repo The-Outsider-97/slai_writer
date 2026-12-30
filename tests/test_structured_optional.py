@@ -42,15 +42,15 @@ print("ok")
 
 
 class StartsWithoutThePackages(unittest.TestCase):
-    def test_start_up_and_the_message(self):
-        done = subprocess.run([sys.executable, "-c", SCRIPT], cwd=ROOT, capture_output=True, text=True, timeout=120)
-        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-        self.assertIn("ok", done.stdout)
-
-    def test_the_gate_key_is_the_service_key(self):
-        from applications.slai_writer import structured_gate, structured_service
-        self.assertEqual(structured_gate.STRUCT_KEY, structured_service.STRUCT_KEY)
-        self.assertIs(structured_gate.load(), structured_service)
+    def test_starts_without_the_packages(self):
+        with self.subTest("start up and the message"):
+            done = subprocess.run([sys.executable, "-c", SCRIPT], cwd=ROOT, capture_output=True, text=True, timeout=120)
+            self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+            self.assertIn("ok", done.stdout)
+        with self.subTest("the gate key is the service key"):
+            from applications.slai_writer import structured_gate, structured_service
+            self.assertEqual(structured_gate.STRUCT_KEY, structured_service.STRUCT_KEY)
+            self.assertIs(structured_gate.load(), structured_service)
 
 
 if __name__ == "__main__":

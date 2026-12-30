@@ -6,7 +6,7 @@ from __future__ import annotations
 import hashlib
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from ..tools.database import Database, Migration
 from ..tools.errors import BadRequest, Conflict, NotFound
@@ -63,6 +63,7 @@ SCHEMA_V1 = (
 MIGRATIONS = (Migration(1, "library, versions, notes, signatures, accounts", SCHEMA_V1),)
 
 SNAPSHOT_KEEP_AUTO = 40
+SEALED_SUFFIX = ".sealed.sldc"
 _FS_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
@@ -202,7 +203,7 @@ class WriterStore:
         return row
 
     def snapshot_bytes(self, snapshot_id: str) -> bytes:
-        row = self.snapshot(snapshot_id)
+        row = self._follow_sealed(self.snapshot(snapshot_id))
         try:
             data = Path(row["file"]).read_bytes()
         except OSError as exc:
@@ -210,6 +211,67 @@ class WriterStore:
         if hashlib.sha256(data).hexdigest() != row["sha256"]:
             raise Conflict("The saved copy of that version was changed outside Writer and cannot be trusted.")
         return data
+
+    # A version stored without the document's password (Writer before 24 December 2026 did that with the other side of a merge, and versions made before
+    # a document was protected are plain too) is replaced by a sealed copy in three steps: write the sealed file under its own name, point the row at it,
+    # remove the plain file. Whatever step a crash or a full disk interrupts, a complete copy exists and the row, or ``_follow_sealed``, finds it.
+    def unsealed_snapshots(self, doc_id: str) -> list[dict[str, Any]]:
+        return self.db.rows("SELECT * FROM snapshots WHERE doc_id=? AND encrypted=0 ORDER BY created", (doc_id,))
+
+    def seal_snapshot(self, row: dict[str, Any], sealed: bytes) -> bool:
+        """Put ``sealed`` in the place of the plain version ``row``. False when the version was removed or sealed by someone else meanwhile."""
+        plain = Path(row["file"])
+        target = plain.with_name(f"{row['id']}.{new_id()}{SEALED_SUFFIX}")
+        atomic_write(target, sealed)
+        try:
+            moved = self.db.execute("UPDATE snapshots SET file=?, bytes=?, sha256=?, encrypted=1 WHERE id=? AND sha256=? AND encrypted=0",
+                                    (str(target), len(sealed), hashlib.sha256(sealed).hexdigest(), row["id"], row["sha256"])).rowcount
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
+        if not moved:
+            target.unlink(missing_ok=True)
+        return bool(moved)
+
+    def plain_leftovers(self, doc_id: str) -> list[tuple[dict[str, Any], Path]]:
+        """Plain files whose version is sealed by now, with that version: a crash, or a program holding the file, kept them from being removed."""
+        found = []
+        for row in self.db.rows("SELECT * FROM snapshots WHERE doc_id=? AND encrypted=1", (doc_id,)):
+            plain = Path(row["file"]).with_name(f"{row['id']}.sldc")
+            if row["file"].endswith(SEALED_SUFFIX) and plain.is_file():
+                found.append((row, plain))
+        return found
+
+    def drop_sealed_duplicates(self, doc_id: str) -> None:
+        """Remove sealed copies no row names, left by a crash between writing one and naming it. The copy the row names is never touched."""
+        for row in self.db.rows("SELECT id, file FROM snapshots WHERE doc_id=? AND encrypted=1", (doc_id,)):
+            for other in Path(row["file"]).parent.glob(f"{row['id']}.*{SEALED_SUFFIX}"):
+                if other != Path(row["file"]):
+                    other.unlink(missing_ok=True)
+
+    def _follow_sealed(self, row: dict[str, Any]) -> dict[str, Any]:
+        """After a restored database backup (or a commit lost in a power cut) a row can still name the plain file that sealing removed."""
+        plain = Path(row["file"])
+        if row["encrypted"] or plain.exists():
+            return row
+        for sealed in sorted(plain.parent.glob(f"{row['id']}.*{SEALED_SUFFIX}")):
+            data = sealed.read_bytes()
+            self.db.execute("UPDATE snapshots SET file=?, bytes=?, sha256=?, encrypted=1 WHERE id=? AND encrypted=0",
+                            (str(sealed), len(data), hashlib.sha256(data).hexdigest(), row["id"]))
+            return self.snapshot(row["id"])
+        return row
+
+    def unsealed_histories(self, profile: str, protected: Callable[[Path], bool]) -> list[dict[str, Any]]:
+        """Which protected documents have versions that open without their password: names and counts only, no version is opened.
+
+        A document is protected when a version of it is sealed or, for one that got its password later, when ``protected`` says so of its file."""
+        rows = self.db.rows("""SELECT s.doc_id, SUM(s.encrypted=0) AS plain, SUM(s.encrypted) AS sealed, COUNT(*) AS versions,
+                                      (SELECT title FROM recents r WHERE r.doc_id=s.doc_id ORDER BY opened_at DESC LIMIT 1) AS title,
+                                      (SELECT path FROM recents r WHERE r.doc_id=s.doc_id ORDER BY opened_at DESC LIMIT 1) AS path
+                               FROM snapshots s LEFT JOIN doc_owner o ON o.doc_id=s.doc_id WHERE o.profile IS NULL OR o.profile=?
+                               GROUP BY s.doc_id HAVING plain>0 ORDER BY title""", (profile,))
+        return [{"title": r["title"], "path": r["path"], "plain": r["plain"], "versions": r["versions"]} for r in rows
+                if r["sealed"] or r["path"] and protected(Path(r["path"]))]
 
     def has_snapshot(self, doc_id: str, revision_id: str, kind: str) -> bool:
         return bool(self.db.scalar("SELECT 1 FROM snapshots WHERE doc_id=? AND revision_id=? AND kind=?", (doc_id, revision_id, kind)))

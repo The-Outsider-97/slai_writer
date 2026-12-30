@@ -159,11 +159,12 @@ export class OpQueue {
             || (op.ops?.some(touches) ?? false);
         return this.held.some((request) => touches(request.op));
     }
-    send(op) {
-        return this.submit("ops", { op }, op);
+    /** `prepare` makes the operation anew from the document as it is when this operation's turn comes. */
+    send(op, prepare) {
+        return this.submit("ops", { op }, op, prepare);
     }
     /** A change sent to `/docs/{sid}/{action}` that the server applies at most once (operations, undo, redo). */
-    submit(action, body, op) {
+    submit(action, body, op, prepare) {
         return this.enqueue(async () => {
             const request = { path: `/docs/${encodeURIComponent(this.model.sid)}/${action}`, body: { ...body, opId: crypto.randomUUID() }, op, sent: false };
             try {
@@ -173,6 +174,10 @@ export class OpQueue {
                 if (unreachable(error) && keptForLater(op))
                     this.hold(request);
                 throw error;
+            }
+            if (prepare) {
+                request.op = prepare();
+                request.body["op"] = request.op;
             }
             try {
                 return await this.deliver(request);

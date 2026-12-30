@@ -19,6 +19,8 @@ import { resolveLook, type TocLayoutSettings, type TocLook } from "./toc_layout.
 import { paintTocEntries, type TocEntryInput } from "./toc_paint.js";
 import { BandEditor } from "./band_edit.js";
 import { AutoCorrect } from "./autocorrect_dom.js";
+import { rebaseShapes, shapesIn, type ShapeData } from "./shape.js";
+import { isEditingTextBox } from "./textbox_edit.js";
 import { RULE_KEY } from "./rule_look.js";
 import { cleanInsert, diffText, MM_PX, splitLines, toCodepointEdit, toCodepoints } from "./textops.js";
 import { COLUMN_BREAK, OBJECT_CHAR, TEXT_TYPES, type Block, type CommentThread, type DocState, type HeaderFooter, type Op, type Patch, type Prefs, type Reference } from "./types.js";
@@ -562,9 +564,12 @@ export class Editor {
   }
 
   /** An operation from a command (not typing). Typed text is sent first so the order of events is the order of the person's actions. */
-  async op(op: Op): Promise<Patch> {
+  /** `from`: the shapes that `op` was made from, when that was longer ago than this call (a drag, a dialog). */
+  async op(op: Op, from?: Map<string, ShapeData>): Promise<Patch> {
+    const find = (id: string): Block | undefined => this.model.block(id);
+    const basis = shapesIn(op, find, from);
     await this.flush();
-    return this.queue.send(op);
+    return this.queue.send(op, basis.size ? () => rebaseShapes(op, basis, find) : undefined);
   }
 
   async batch(ops: Op[], label: string): Promise<Patch> { return this.op({ op: "batch", ops, label }); }
@@ -700,6 +705,7 @@ export class Editor {
 
   /** Re-render one block in place and put the caret back where it was. */
   private rerender(id: string, block: Block, wrapper: HTMLElement, selection?: Sel | null, refreshDecor = true): void {
+    if (isEditingTextBox(id)) { this.deferred.add(id); return; }          // drawing it again would end the editing and lose what was typed
     const saved = selection === undefined ? this.readSelection() : selection;
     const hadFocus = wrapper.contains(document.activeElement);
     const ctx = this.ctx();
@@ -719,6 +725,12 @@ export class Editor {
     }
     if (saved && (saved.start.block === id || saved.end.block === id)) this.restoreSelection(saved);
     if (refreshDecor) this.decor.refresh();
+  }
+
+  /** Draw a block again if a change to it arrived while its text box was being edited. */
+  drawDeferred(id: string): void {
+    const block = this.model.block(id), wrapper = this.els.get(id);
+    if (this.deferred.delete(id) && block && wrapper) { this.rerender(id, block, wrapper); this.events.emit({ type: "layout" }); }
   }
 
   /** Called when typing has been sent and answered: bring deferred blocks in line with the server. */

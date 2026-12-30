@@ -102,7 +102,7 @@ export function openTextBoxEditor(ed, id, options = {}) {
     body.setAttribute("aria-label", box.name ? `Text in ${box.name}` : "Text in text box");
     body.spellcheck = true;
     host.dataset["editing"] = "true";
-    const session = { ed, id, host, body, original: JSON.stringify(box.paragraphs), lastSel: { start: { p: 0, o: 0 }, end: { p: 0, o: 0 } }, done: false, teardown: () => { } };
+    const session = { ed, id, host, body, lastSel: { start: { p: 0, o: 0 }, end: { p: 0, o: 0 } }, done: false, teardown: () => { } };
     const listeners = [];
     const on = (target, type, fn, capture = false) => { target.addEventListener(type, fn, capture); listeners.push([target, type, fn, capture]); };
     for (const type of stopped)
@@ -262,7 +262,7 @@ export async function closeTextBoxEditor(commit) {
     if (!source || !textBoxOf(source))
         return;
     const paragraphs = fromLines(lines);
-    if (JSON.stringify(paragraphs) === session.original) {
+    if (JSON.stringify(paragraphs) === JSON.stringify(textBoxOf(source)?.paragraphs)) {
         refreshFromModel(session);
         return;
     }
@@ -282,6 +282,7 @@ export async function closeTextBoxEditor(commit) {
 }
 /** Put the saved text back (cancelled or unchanged editing). */
 function refreshFromModel(session) {
+    session.ed.drawDeferred(session.id);
     const shape = shapeOf(session.ed.model.block(session.id));
     const box = textBoxOf(shape);
     if (!shape || !box || !session.body.isConnected)

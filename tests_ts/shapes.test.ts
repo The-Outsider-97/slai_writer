@@ -1,9 +1,22 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { SHAPE_KINDS, defaultShape, pathFor, roundedRect, roundedRectPhysical, shapeOf, textRegion } from "../src/client/shape.js";
+import { SHAPE_KINDS, defaultShape, pathFor, roundedRect, roundedRectPhysical, shapeOf, rebaseShapes, shapesIn, textRegion } from "../src/client/shape.js";
 import { transformShapeGroup } from "../src/client/shapegroup.js";
 
 describe("Writer's declarative vector shape geometry",()=>{
+  test("a change made from an older copy of a shape keeps what reached the document since",()=>{
+    const block=(shape:unknown)=>({id:"a",type:"paragraph",text:"",spans:[],extensions:{"slai.writer.shape":shape}}) as never;
+    const old={...defaultShape("rectangle"),layout:{mode:"floating",anchor:"page",x_mm:5,y_mm:5}} as ReturnType<typeof defaultShape>;
+    const op={op:"batch",ops:[{op:"shape_set",block:"a",shape:{...old,width_mm:90,layout:{...old.layout,x_mm:20}}},{op:"text",block:"b"}]};
+    const basis=shapesIn(op,()=>block(old));
+    const latest={...old,opacity:.5,width_mm:70,text:{...old.text,content:"typed meanwhile"},layout:{...old.layout,y_mm:9}};
+    const sent=(rebaseShapes(op,basis,()=>block(latest)) as unknown as {ops:Array<{shape:typeof latest}>}).ops;
+    assert.deepEqual(sent[0]?.shape,{...latest,width_mm:90,layout:{...old.layout,x_mm:20,y_mm:9}});
+    assert.deepEqual(sent[1],op.ops[1]);
+    assert.deepEqual(rebaseShapes(op,basis,()=>block(old)),op);
+    const inline=(rebaseShapes({op:"shape_set",block:"a",shape:{...old,layout:{mode:"inline"}}},basis,()=>block(latest)) as unknown as {shape:typeof latest}).shape;
+    assert.deepEqual(inline.layout,{mode:"inline"});
+  });
   test("all ten presets exist and have finite geometry",()=>{
     assert.equal(SHAPE_KINDS.length,10);
     for(const kind of SHAPE_KINDS){

@@ -70,68 +70,62 @@ class ScreenshotCases(unittest.TestCase):
 
 
 class ArticleSounds(unittest.TestCase):
-    def test_vowel_sound_table(self):
-        yes = ["apple", "hour", "honest", "heir", "umbrella", "unimportant", "urgent", "usher", "FBI", "MRI", "NGO", "SQL", "8", "11th", "18-year", "X-ray", "iPhone".lower(), "ox"]
-        no = ["unicorn", "university", "user", "European", "one-time", "once", "house", "NASA", "UNESCO", "WTPA", "100", "uniform", "unit", "useful", "ubiquitous", "Utopia"]
-        for w in yes:
-            self.assertTrue(P.vowel_sound(w), w)
-        for w in no:
-            self.assertFalse(P.vowel_sound(w), w)
-
-    def test_unknown_is_none_not_a_guess(self):
-        for w in ("SLAI", "HttpOnly", "iPhone", "hotel", "herb", "1800", "$5", ""):
-            self.assertIsNone(P.vowel_sound(w), w)
+    def test_article_sounds(self):
+        with self.subTest("vowel sound table"):
+            yes = ["apple", "hour", "honest", "heir", "umbrella", "unimportant", "urgent", "usher", "FBI", "MRI", "NGO", "SQL", "8", "11th", "18-year", "X-ray", "iPhone".lower(), "ox"]
+            no = ["unicorn", "university", "user", "European", "one-time", "once", "house", "NASA", "UNESCO", "WTPA", "100", "uniform", "unit", "useful", "ubiquitous", "Utopia"]
+            for w in yes:
+                self.assertTrue(P.vowel_sound(w), w)
+            for w in no:
+                self.assertFalse(P.vowel_sound(w), w)
+        with self.subTest("unknown is none not a guess"):
+            for w in ("SLAI", "HttpOnly", "iPhone", "hotel", "herb", "1800", "$5", ""):
+                self.assertIsNone(P.vowel_sound(w), w)
 
 
 class Rules(unittest.TestCase):
     def rules(self, text, language="en"):
         return [(i.text, i.replacements[0] if i.replacements else None, i.rule) for i in P.grammar_rules(text, "b", language=language)]
 
-    def test_articles(self):
-        self.assertEqual(self.rules("an unique chance"), [("an", "a", "article-a-an")])
-        self.assertEqual(self.rules("a hour later"), [("a", "an", "article-a-an")])
-        self.assertEqual(self.rules("a MRI scan"), [("a", "an", "article-a-an")])
-        self.assertEqual(self.rules("an NGO and a URL"), [])
-        self.assertEqual(self.rules("a is the first letter"), [])
-
-    def test_repeated_words_but_not_had_had(self):
-        self.assertEqual(self.rules("This is the the end."), [("the the", "the", "repeated-word")])
-        self.assertEqual(self.rules("She had had enough, and he knew that that was true."), [])
-
-    def test_agreement_with_pronouns(self):
-        self.assertEqual(self.rules("He go home."), [("go", "goes", "subject-verb")])
-        self.assertEqual(self.rules("They was late."), [("was", "were", "subject-verb")])
-        self.assertEqual(self.rules("It don't work."), [("don't", "doesn't", "subject-verb")])
-        for fine in ("Let it go.", "Make it work.", "It is essential that he go now.", "In the middle of it start the notes.", "We cut it, she cut it, and it fit."):
-            self.assertEqual(self.rules(fine), [], fine)
-
-    def test_verb_forms(self):
-        self.assertEqual(self.rules("She can goes now."), [("goes", "go", "verb-form")])
-        self.assertEqual(self.rules("They have went away."), [("went", "gone", "participle")])
-        self.assertEqual(self.rules("You should of known."), [("should of", "should have", "modal-of")])
-
-    def test_tense_only_with_a_past_time_word(self):
-        self.assertEqual(self.rules("Yesterday I walk to the shop."), [("walk", "walked", "tense")])
-        self.assertEqual(self.rules("I walk to the shop every day."), [])
-        self.assertEqual(self.rules("Yesterday we walked and she took the train."), [])
-
-    def test_confusions(self):
-        self.assertEqual(self.rules("Their is a problem."), [("Their is", "There is", "there-their")])
-        self.assertEqual(self.rules("I think its a good plan."), [("its", "it's", "its-it's")])
-        self.assertEqual(self.rules("This is better then that."), [("then", "than", "than-then")])
-        self.assertEqual(self.rules("Its purpose is simple and it's clear."), [])
-
-    def test_punctuation_and_capitals(self):
-        self.assertEqual(self.rules("Hello,world."), [(",", ", ", "space-after-comma")])
-        self.assertEqual(self.rules("He left , then."), [(" ,", ",", "space-before-punctuation")])
-        self.assertEqual(self.rules("We left.Then it rained."), [(".", ". ", "space-after-period")])
-        self.assertEqual(self.rules("Yesterday i went."), [("i", "I", "pronoun-i")])
-        self.assertEqual(self.rules("It is. then we left."), [("then", "Then", "sentence-capital")])
-        for fine in ("Dr. Smith met Mr. Jones e.g. at five.", "See example.com and report.docx.", "Vol i is short.", "(i) first, (ii) second"):
-            self.assertEqual(self.rules(fine), [], fine)
-
-    def test_english_rules_do_not_run_on_dutch(self):
-        self.assertEqual(self.rules("Het is een goede dag, en ik ga naar de markt.", "nl"), [])
+    def test_rules(self):
+        with self.subTest("articles"):
+            self.assertEqual(self.rules("an unique chance"), [("an", "a", "article-a-an")])
+            self.assertEqual(self.rules("a hour later"), [("a", "an", "article-a-an")])
+            self.assertEqual(self.rules("a MRI scan"), [("a", "an", "article-a-an")])
+            self.assertEqual(self.rules("an NGO and a URL"), [])
+            self.assertEqual(self.rules("a is the first letter"), [])
+        with self.subTest("repeated words but not had had"):
+            self.assertEqual(self.rules("This is the the end."), [("the the", "the", "repeated-word")])
+            self.assertEqual(self.rules("She had had enough, and he knew that that was true."), [])
+        with self.subTest("agreement with pronouns"):
+            self.assertEqual(self.rules("He go home."), [("go", "goes", "subject-verb")])
+            self.assertEqual(self.rules("They was late."), [("was", "were", "subject-verb")])
+            self.assertEqual(self.rules("It don't work."), [("don't", "doesn't", "subject-verb")])
+            for fine in ("Let it go.", "Make it work.", "It is essential that he go now.", "In the middle of it start the notes.", "We cut it, she cut it, and it fit."):
+                self.assertEqual(self.rules(fine), [], fine)
+        with self.subTest("verb forms"):
+            self.assertEqual(self.rules("She can goes now."), [("goes", "go", "verb-form")])
+            self.assertEqual(self.rules("They have went away."), [("went", "gone", "participle")])
+            self.assertEqual(self.rules("You should of known."), [("should of", "should have", "modal-of")])
+        with self.subTest("tense only with a past time word"):
+            self.assertEqual(self.rules("Yesterday I walk to the shop."), [("walk", "walked", "tense")])
+            self.assertEqual(self.rules("I walk to the shop every day."), [])
+            self.assertEqual(self.rules("Yesterday we walked and she took the train."), [])
+        with self.subTest("confusions"):
+            self.assertEqual(self.rules("Their is a problem."), [("Their is", "There is", "there-their")])
+            self.assertEqual(self.rules("I think its a good plan."), [("its", "it's", "its-it's")])
+            self.assertEqual(self.rules("This is better then that."), [("then", "than", "than-then")])
+            self.assertEqual(self.rules("Its purpose is simple and it's clear."), [])
+        with self.subTest("punctuation and capitals"):
+            self.assertEqual(self.rules("Hello,world."), [(",", ", ", "space-after-comma")])
+            self.assertEqual(self.rules("He left , then."), [(" ,", ",", "space-before-punctuation")])
+            self.assertEqual(self.rules("We left.Then it rained."), [(".", ". ", "space-after-period")])
+            self.assertEqual(self.rules("Yesterday i went."), [("i", "I", "pronoun-i")])
+            self.assertEqual(self.rules("It is. then we left."), [("then", "Then", "sentence-capital")])
+            for fine in ("Dr. Smith met Mr. Jones e.g. at five.", "See example.com and report.docx.", "Vol i is short.", "(i) first, (ii) second"):
+                self.assertEqual(self.rules(fine), [], fine)
+        with self.subTest("english rules do not run on dutch"):
+            self.assertEqual(self.rules("Het is een goede dag, en ik ga naar de markt.", "nl"), [])
 
     def test_dutch(self):
         self.assertEqual(self.rules("Hij word morgen gebeld.", "nl"), [("word", "wordt", "nl-subject-verb")])
@@ -191,39 +185,38 @@ class Normaliser(unittest.TestCase):
         base.update(kw)
         return P.Issue(**base)
 
-    def test_drops_invalid_unchanged_and_weak(self):
-        text = "The quick brown fox"
-        out = P.normalise([self.issue(0, 3), self.issue(0, 3, replacements=["The"], rule="same"), self.issue(4, 9, confidence=0.3, rule="weak"),
-                           self.issue(10, 99, rule="range"), self.issue(10, 15, text="WRONG", rule="stale")], text, lex=None)
-        self.assertEqual([(i.start, i.end) for i in out], [(0, 3)])
-
-    def test_overlaps_keep_the_stronger_and_style_yields(self):
-        text = "The quick brown fox"
-        a = self.issue(4, 9, kind="style", category="style", rule="s")
-        b = self.issue(4, 9, rule="g", confidence=0.7)
-        self.assertEqual([i.rule for i in P.normalise([a, b], text, lex=None)], ["g"])
-        c = self.issue(4, 9, rule="g", provider="SLAI grammar processor")
-        merged = P.normalise([b, c], text, lex=None)
-        self.assertEqual(len(merged), 1)
-        self.assertIn("SLAI grammar processor", merged[0].provider)
-
-    def test_public_shape_has_everything_the_panel_needs(self):
-        pub = self.issue(4, 9).public("The quick brown fox")
-        for key in ("id", "kind", "category", "block", "start", "end", "text", "message", "suggestions", "replacement", "severity", "confidence", "rule", "provider"):
-            self.assertIn(key, pub)
-        self.assertEqual(pub["id"], self.issue(4, 9).public("The quick brown fox")["id"])             # stable, so Ignore once survives a recheck
+    def test_normaliser(self):
+        with self.subTest("drops invalid unchanged and weak"):
+            text = "The quick brown fox"
+            out = P.normalise([self.issue(0, 3), self.issue(0, 3, replacements=["The"], rule="same"), self.issue(4, 9, confidence=0.3, rule="weak"),
+                               self.issue(10, 99, rule="range"), self.issue(10, 15, text="WRONG", rule="stale")], text, lex=None)
+            self.assertEqual([(i.start, i.end) for i in out], [(0, 3)])
+        with self.subTest("overlaps keep the stronger and style yields"):
+            text = "The quick brown fox"
+            a = self.issue(4, 9, kind="style", category="style", rule="s")
+            b = self.issue(4, 9, rule="g", confidence=0.7)
+            self.assertEqual([i.rule for i in P.normalise([a, b], text, lex=None)], ["g"])
+            c = self.issue(4, 9, rule="g", provider="SLAI grammar processor")
+            merged = P.normalise([b, c], text, lex=None)
+            self.assertEqual(len(merged), 1)
+            self.assertIn("SLAI grammar processor", merged[0].provider)
+        with self.subTest("public shape has everything the panel needs"):
+            pub = self.issue(4, 9).public("The quick brown fox")
+            for key in ("id", "kind", "category", "block", "start", "end", "text", "message", "suggestions", "replacement", "severity", "confidence", "rule", "provider"):
+                self.assertIn(key, pub)
+            self.assertEqual(pub["id"], self.issue(4, 9).public("The quick brown fox")["id"])             # stable, so Ignore once survives a recheck
 
 
 class NoProviders(unittest.TestCase):
-    def test_writer_rules_run_without_slai_and_the_spelling_gap_is_explained(self):
-        r = P.Proofreader(slai_root=None).check([("b", "The the cat. He go.", "paragraph")], language="en", kinds=("spelling", "grammar"))
-        self.assertEqual(sorted(i["rule"] for i in r.issues), ["repeated-word", "subject-verb"])
-        self.assertIn("No word list", r.reason or "")
-
-    def test_a_language_without_a_list_says_so(self):
-        r = P.Proofreader(slai_root=ROOT).check([("b", "Hallo daar, dit is een zin die genoeg woorden bevat.", "paragraph")], language="nl", kinds=("spelling",))
-        self.assertFalse(r.available)
-        self.assertIn("NL", r.reason or "")
+    def test_no_providers_without(self):
+        with self.subTest("writer rules run without slai and the spelling gap is explained"):
+            r = P.Proofreader(slai_root=None).check([("b", "The the cat. He go.", "paragraph")], language="en", kinds=("spelling", "grammar"))
+            self.assertEqual(sorted(i["rule"] for i in r.issues), ["repeated-word", "subject-verb"])
+            self.assertIn("No word list", r.reason or "")
+        with self.subTest("a language without a list says so"):
+            r = P.Proofreader(slai_root=ROOT).check([("b", "Hallo daar, dit is een zin die genoeg woorden bevat.", "paragraph")], language="nl", kinds=("spelling",))
+            self.assertFalse(r.available)
+            self.assertIn("NL", r.reason or "")
 
     def test_text_in_another_language_than_the_document_is_skipped_not_marked(self):
         r = P.Proofreader(slai_root=ROOT).check([("b", "Het is een mooie dag en we gaan naar de markt met alle kinderen.", "paragraph")], language="en", kinds=("spelling", "grammar"))
@@ -240,13 +233,13 @@ class CuratedCorpus(unittest.TestCase):
             raise unittest.SkipTest("SLAI's English word list is not installed here")
         cls.after = E.run_after()
 
-    def test_no_false_positives_on_clean_text(self):
-        self.assertEqual(self.after["false_positives"], 0, self.after["fp_detail"])
-
-    def test_recall_and_suggestion_quality(self):
-        self.assertEqual(self.after["hits"], self.after["errors"], self.after["misses"])
-        self.assertGreaterEqual(self.after["top1"], 51)
-        self.assertGreaterEqual(self.after["top3"], 52)
+    def test_curated_corpus(self):
+        with self.subTest("no false positives on clean text"):
+            self.assertEqual(self.after["false_positives"], 0, self.after["fp_detail"])
+        with self.subTest("recall and suggestion quality"):
+            self.assertEqual(self.after["hits"], self.after["errors"], self.after["misses"])
+            self.assertGreaterEqual(self.after["top1"], 51)
+            self.assertGreaterEqual(self.after["top3"], 52)
 
     def test_better_than_writer_2_3_on_spelling(self):
         before = E.run_before()

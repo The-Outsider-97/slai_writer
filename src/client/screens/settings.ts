@@ -2,7 +2,7 @@
 import type { App, Screen } from "../app.js";
 import { api, errorText, rawPost } from "../net.js";
 import { buildShell } from "../shell.js";
-import { appearanceControls, clear, confirmDialog, glyph, h, labelled, toast } from "../kit.js";
+import { appearanceControls, clear, confirmDialog, glyph, h, labelled, plural, toast } from "../kit.js";
 import type { Prefs } from "../types.js";
 import { button, checkbox, notice, pickFile, run, section, selectField, statusBadge, fill } from "../widgets.js";
 
@@ -96,8 +96,14 @@ export async function settingsScreen(app: App): Promise<Screen> {
     h("div", { role: "group", attrs: { "aria-label": "AutoCorrect and AutoFormat options" } }, acCapital.root, acDash.root, acRule.root, acRegions.root, acPaste.root));
 
   /* security links and components */
+  const unsealed = h("div", { attrs: { "aria-live": "polite" } });
+  void api.get<{ documents: Array<{ title: string | null; path: string | null; plain: number; versions: number }> }>("/versions/unsealed").then(({ documents }) => {
+    if (!documents.length) return;
+    unsealed.append(notice("These protected documents have earlier versions on this computer that open without the password. Open each one, then choose Version history and Protect these versions.", "warn"),
+      h("ul", { class: "formats" }, documents.map((d) => h("li", {}, h("strong", { text: d.title ?? "A document that is no longer in Recent documents" }), ` ${d.plain} of ${plural(d.versions, "version")}${d.path ? ` · ${d.path}` : ""}`))));
+  }).catch((error: unknown) => { unsealed.appendChild(notice(`Writer could not check the version history: ${errorText(error)}`, "warn")); });
   const links = section("Account and signatures",
-    h("div", { class: "actions" }, button(app.signedIn ? "Account security" : "Log in", () => { app.go({ name: app.signedIn ? "profile" : "startup" }); }, "", "shield"), button("Signature graphics", () => { app.go({ name: "signatures" }); }, "", "signature")));
+    h("div", { class: "actions" }, button(app.signedIn ? "Account security" : "Log in", () => { app.go({ name: app.signedIn ? "profile" : "startup" }); }, "", "shield"), button("Signature graphics", () => { app.go({ name: "signatures" }); }, "", "signature")), unsealed);
   const comp = (name: string, ok: boolean | null, text: string): HTMLElement => h("li", {}, statusBadge(ok === null ? "Not set up" : ok ? "Available" : "Unavailable", ok ? "ok" : "warn"), h("strong", { text: ` ${name}: ` }), text);
   const components = section("Components on this computer",
     h("ul", { class: "formats" },

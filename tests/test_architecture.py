@@ -47,51 +47,49 @@ def imports_at_module_level(module: str, path: Path, known: dict[str, Path]) -> 
 
 
 class ArchitectureTests(unittest.TestCase):
-    def test_no_module_waits_for_itself_to_be_imported(self):
-        known = sources()
-        graph = {m: imports_at_module_level(m, p, known) for m, p in known.items()}
-        for start in graph:
-            stack, seen = [(start, [start])], set()
-            while stack:
-                node, trail = stack.pop()
-                for nxt in graph.get(node, ()):
-                    if nxt == start:
-                        self.fail("import circle: " + " -> ".join(x.removeprefix(PACKAGE + ".") for x in [*trail, nxt]))
-                    if nxt not in seen:
-                        seen.add(nxt)
-                        stack.append((nxt, [*trail, nxt]))
-
-    def test_no_empty_placeholder_modules_in_the_application_and_api_layers(self):
-        for module, path in sources().items():
-            if path.name == "__init__.py" or not module.startswith((f"{PACKAGE}.app.", f"{PACKAGE}.api.")):
-                continue
-            body = [n for n in ast.parse(path.read_text(encoding="utf-8")).body if not (isinstance(n, ast.Expr) and isinstance(getattr(n, "value", None), ast.Constant))]
-            self.assertTrue(body, f"{module} defines nothing")
-        for module, path in sources().items():
-            if path.name == "__init__.py" and module.startswith((f"{PACKAGE}.app.", f"{PACKAGE}.api.")) and not path.read_text(encoding="utf-8").strip():
-                siblings = [p for p in path.parent.glob("*.py") if p.name != "__init__.py"]
-                self.assertTrue(siblings, f"{module} is an empty package with nothing in it")
-
-    def test_optional_packages_are_asked_for_not_imported_and_caught(self):
-        for module, path in sources().items():
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-                if isinstance(node, ast.ExceptHandler) and node.type is not None:
-                    names = ast.unparse(node.type)
-                    self.assertNotIn("ImportError", names, f"{module}:{node.lineno} catches ImportError; use dependencies.installed()/require()")
-                    self.assertNotIn("ModuleNotFoundError", names, f"{module}:{node.lineno}")
-
-    def test_dependencies_helper(self):
-        self.assertTrue(dependencies.installed("json"))
-        self.assertTrue(dependencies.installed("os.path"))
-        self.assertTrue(dependencies.installed("json.decoder"))
-        self.assertFalse(dependencies.installed("no_such_package_xyz"))
-        self.assertFalse(dependencies.installed("no_such_package_xyz.sub.module"))
-        self.assertFalse(dependencies.installed("json.no_such_child"))
-        self.assertIs(dependencies.require("json", needed_for="Reading JSON"), __import__("json"))
-        with self.assertRaises(DependencyMissing) as caught:
-            dependencies.require("no_such_package_xyz.sub", needed_for="The widget", package="widget-pkg")
-        self.assertIn("The widget needs the 'widget-pkg' package", caught.exception.message)
-        self.assertIn("pip install widget-pkg", caught.exception.message)
+    def test_architecture(self):
+        with self.subTest("no module waits for itself to be imported"):
+            known = sources()
+            graph = {m: imports_at_module_level(m, p, known) for m, p in known.items()}
+            for start in graph:
+                stack, seen = [(start, [start])], set()
+                while stack:
+                    node, trail = stack.pop()
+                    for nxt in graph.get(node, ()):
+                        if nxt == start:
+                            self.fail("import circle: " + " -> ".join(x.removeprefix(PACKAGE + ".") for x in [*trail, nxt]))
+                        if nxt not in seen:
+                            seen.add(nxt)
+                            stack.append((nxt, [*trail, nxt]))
+        with self.subTest("no empty placeholder modules in the application and api layers"):
+            for module, path in sources().items():
+                if path.name == "__init__.py" or not module.startswith((f"{PACKAGE}.app.", f"{PACKAGE}.api.")):
+                    continue
+                body = [n for n in ast.parse(path.read_text(encoding="utf-8")).body if not (isinstance(n, ast.Expr) and isinstance(getattr(n, "value", None), ast.Constant))]
+                self.assertTrue(body, f"{module} defines nothing")
+            for module, path in sources().items():
+                if path.name == "__init__.py" and module.startswith((f"{PACKAGE}.app.", f"{PACKAGE}.api.")) and not path.read_text(encoding="utf-8").strip():
+                    siblings = [p for p in path.parent.glob("*.py") if p.name != "__init__.py"]
+                    self.assertTrue(siblings, f"{module} is an empty package with nothing in it")
+        with self.subTest("optional packages are asked for not imported and caught"):
+            for module, path in sources().items():
+                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                    if isinstance(node, ast.ExceptHandler) and node.type is not None:
+                        names = ast.unparse(node.type)
+                        self.assertNotIn("ImportError", names, f"{module}:{node.lineno} catches ImportError; use dependencies.installed()/require()")
+                        self.assertNotIn("ModuleNotFoundError", names, f"{module}:{node.lineno}")
+        with self.subTest("dependencies helper"):
+            self.assertTrue(dependencies.installed("json"))
+            self.assertTrue(dependencies.installed("os.path"))
+            self.assertTrue(dependencies.installed("json.decoder"))
+            self.assertFalse(dependencies.installed("no_such_package_xyz"))
+            self.assertFalse(dependencies.installed("no_such_package_xyz.sub.module"))
+            self.assertFalse(dependencies.installed("json.no_such_child"))
+            self.assertIs(dependencies.require("json", needed_for="Reading JSON"), __import__("json"))
+            with self.assertRaises(DependencyMissing) as caught:
+                dependencies.require("no_such_package_xyz.sub", needed_for="The widget", package="widget-pkg")
+            self.assertIn("The widget needs the 'widget-pkg' package", caught.exception.message)
+            self.assertIn("pip install widget-pkg", caught.exception.message)
 
 
 if __name__ == "__main__":

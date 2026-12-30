@@ -1,6 +1,7 @@
 """A horizontal rule leaves Writer as a real line: drawn in PDF, a bottom-bordered paragraph in Word, OpenDocument and RTF, <hr> in HTML, ``---`` in Markdown.
 Each file is read back with an independent parser, and the PDF (and a LibreOffice rendering of the Word file) is measured: the line must span the text width
 between the paragraph above and the paragraph below. Needs Documaster; skips without it."""
+import io
 import tempfile
 import types
 import unittest
@@ -128,19 +129,12 @@ class RuleExport(Workbench):
         self.assertEqual(tags[-1], "rPr")
 
     def test_a_rendering_of_the_word_file_shows_the_same_line(self):
-        import shutil
-        import subprocess
         import pdfplumber
-        soffice = shutil.which("soffice") or shutil.which("libreoffice")
-        independent.need(self, "LibreOffice", bool(soffice), "soffice is not installed")
+        independent.need(self, "LibreOffice", bool(independent.soffice()), "soffice is not installed")
         docx_path = self.export(self.build(margins={"top": 25, "right": 25, "bottom": 25, "left": 25}), "docx")
         out = self.root / "lo"
         out.mkdir()
-        run = subprocess.run([soffice, "--headless", f"-env:UserInstallation=file://{self.root}/lo-profile", "--convert-to", "pdf", "--outdir", str(out), str(docx_path)],
-                             capture_output=True, timeout=150)
-        pdfs = list(out.glob("*.pdf"))
-        independent.need(self, "LibreOffice's conversion", bool(pdfs), run.stderr.decode(errors="replace")[:300])
-        with pdfplumber.open(str(pdfs[0])) as pdf:
+        with pdfplumber.open(io.BytesIO(independent.to_pdf(Path(docx_path), out))) as pdf:
             page = pdf.pages[0]
             words = {w["text"]: w for w in page.extract_words()}
             lines = [ln for ln in self.horizontal_lines(page) if words["above"]["bottom"] <= ln[2] <= words["below"]["top"]]

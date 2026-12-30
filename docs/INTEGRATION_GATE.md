@@ -60,9 +60,9 @@ Order for a release: push SLAI, push Documaster, push Writer, get a green `lates
 ## Platforms
 
 The tests use only `pathlib`, `subprocess` with argument lists and temporary directories, and look tools up with `shutil.which`; nothing is hard-coded to
-a path or a shell. They were run on **Linux** (this build, 2026-11-16). They have **not been run on Windows by this build**: that run needs LibreOffice and
+a path or a shell. They were run on **Linux** (this build, 2026-11-16). A run on Windows needs LibreOffice and
 poppler on the machine's PATH (for example `winget install TheDocumentFoundation.LibreOffice` and a poppler build) and `pip install pdfplumber pypdf
-python-docx`. Until it is run there, the Windows column of the compatibility report is *unverified*, not *passing*.
+python-docx`. Whether Windows passes is what the `gate (…, windows-2022)` jobs of the latest run say.
 
 ## Status in this environment (2026-11-17)
 

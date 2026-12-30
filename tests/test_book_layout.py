@@ -25,93 +25,86 @@ def sample(blocks=3, margins=None):
 
 
 class Arithmetic(unittest.TestCase):
-    def test_shared_cases_hold(self):
-        """The same table is read by the TypeScript tests: the editor, the server and the writers cannot drift apart."""
-        for case in json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]:
-            with self.subTest(case["name"]):
-                for physical, expected in case["expect"].items():
-                    got = book.effective_margins(case["page"], case.get("book"), int(physical))
-                    self.assertEqual({k: round(v, 3) for k, v in got.items()}, expected, f"page {physical}")
-
-    def test_gutter_is_counted_once_and_the_stored_margins_are_kept(self):
-        page = {"size": "A4", "margins_mm": {"top": 25, "bottom": 25, "left": 20, "right": 15}}
-        entry = {"mirror": True, "gutter_mm": 5}
-        odd, even = book.effective_margins(page, entry, 1), book.effective_margins(page, entry, 2)
-        self.assertEqual((odd["left"], odd["right"]), (25, 15))
-        self.assertEqual((even["left"], even["right"]), (15, 25))
-        self.assertAlmostEqual(book.content_mm(page, entry)[0], 210 - 20 - 15 - 5)
-        self.assertEqual(page["margins_mm"], {"top": 25, "bottom": 25, "left": 20, "right": 15})   # never rewritten to carry the gutter
-
-    def test_printed_numbers_do_not_decide_the_side(self):
-        page = {"size": "A4", "margins_mm": {"top": 25, "bottom": 25, "left": 20, "right": 15}}
-        self.assertEqual(book.effective_margins(page, {"mirror": True}, 7)["left"], 20)
-        self.assertEqual(book.effective_margins(page, {"mirror": True}, 8)["left"], 15)
-
-    def test_page_sizes_match_the_format(self):
-        from applications.tools import slai
-        self.assertEqual(book.PAGE_SIZES_MM, dict(slai.sldc()._PAGE_SIZES_MM))
+    def test_arithmetic(self):
+        # The same table is read by the TypeScript tests: the editor, the server and the writers cannot drift apart.
+        with self.subTest("shared cases hold"):
+            for case in json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]:
+                with self.subTest(case["name"]):
+                    for physical, expected in case["expect"].items():
+                        got = book.effective_margins(case["page"], case.get("book"), int(physical))
+                        self.assertEqual({k: round(v, 3) for k, v in got.items()}, expected, f"page {physical}")
+        with self.subTest("gutter is counted once and the stored margins are kept"):
+            page = {"size": "A4", "margins_mm": {"top": 25, "bottom": 25, "left": 20, "right": 15}}
+            entry = {"mirror": True, "gutter_mm": 5}
+            odd, even = book.effective_margins(page, entry, 1), book.effective_margins(page, entry, 2)
+            self.assertEqual((odd["left"], odd["right"]), (25, 15))
+            self.assertEqual((even["left"], even["right"]), (15, 25))
+            self.assertAlmostEqual(book.content_mm(page, entry)[0], 210 - 20 - 15 - 5)
+            self.assertEqual(page["margins_mm"], {"top": 25, "bottom": 25, "left": 20, "right": 15})   # never rewritten to carry the gutter
+        with self.subTest("printed numbers do not decide the side"):
+            page = {"size": "A4", "margins_mm": {"top": 25, "bottom": 25, "left": 20, "right": 15}}
+            self.assertEqual(book.effective_margins(page, {"mirror": True}, 7)["left"], 20)
+            self.assertEqual(book.effective_margins(page, {"mirror": True}, 8)["left"], 15)
+        with self.subTest("page sizes match the format"):
+            from applications.tools import slai
+            self.assertEqual(book.PAGE_SIZES_MM, dict(slai.sldc()._PAGE_SIZES_MM))
 
 
 class Operation(unittest.TestCase):
-    def test_enable_and_scopes(self):
-        doc = sample(4)
-        ops.apply_operation(doc, {"op": "page_layout", "scope": "document", "mirror": True, "gutter_mm": 5, "margins_mm": {"inside": 20, "outside": 15}})
-        self.assertEqual(doc["extensions"]["slai.writer"]["book_layouts"], {"s1": {"mirror": True, "gutter_mm": 5}})
-        self.assertEqual(doc["sections"][0]["page"]["margins_mm"], {"top": 25, "right": 15.0, "bottom": 25, "left": 20.0})
-        ops.apply_operation(doc, {"op": "page_layout", "scope": "from_here", "block": "b3", "gutter_mm": 8})
-        self.assertEqual([s["id"] for s in doc["sections"]], ["s1", "s2"])
-        self.assertEqual([b["section"] for b in doc["blocks"]], ["s1", "s1", "s2", "s2"])
-        books = doc["extensions"]["slai.writer"]["book_layouts"]
-        self.assertEqual((books["s1"]["gutter_mm"], books["s2"]["gutter_mm"]), (5, 8))
-        ops.apply_operation(doc, {"op": "page_layout", "scope": "sections", "sections": ["s1"], "mirror": False})
-        self.assertNotIn("mirror", doc["extensions"]["slai.writer"]["book_layouts"]["s1"])
-        self.assertTrue(doc["extensions"]["slai.writer"]["book_layouts"]["s2"]["mirror"])
-
-    def test_one_undo_step_restores_everything(self):
-        doc = sample(3)
-        before = copy.deepcopy(doc)
-        undo, _, _ = ops.apply_operation(doc, {"op": "page_layout", "scope": "from_here", "block": "b2", "mirror": True, "gutter_mm": 6,
-                                               "margins_mm": {"inside": 22, "outside": 14}})
-        ops.apply_undo(doc, undo)
-        self.assertEqual(doc, before)
-
-    def test_invalid_settings_change_nothing(self):
-        doc = sample(2)
-        before = copy.deepcopy(doc)
-        for bad in ({"gutter_mm": -1}, {"gutter_mm": 500}, {"gutter_mm": "5"}, {"gutter_position": "bottom"}, {"mirror": "yes"},
-                    {"margins_mm": {"left": -3}}, {"margins_mm": {"inside": 10}}, {"scope": "nowhere"},
-                    {"margins_mm": {"left": 150, "right": 40}},                        # leaves 20 mm
-                    {"mirror": True, "gutter_mm": 90, "margins_mm": {"inside": 50, "outside": 50}}):
-            with self.subTest(bad), self.assertRaises(ops.OpError):
-                ops.apply_operation(doc, {"op": "page_layout", "scope": "document", **bad})
+    def test_operation(self):
+        with self.subTest("enable and scopes"):
+            doc = sample(4)
+            ops.apply_operation(doc, {"op": "page_layout", "scope": "document", "mirror": True, "gutter_mm": 5, "margins_mm": {"inside": 20, "outside": 15}})
+            self.assertEqual(doc["extensions"]["slai.writer"]["book_layouts"], {"s1": {"mirror": True, "gutter_mm": 5}})
+            self.assertEqual(doc["sections"][0]["page"]["margins_mm"], {"top": 25, "right": 15.0, "bottom": 25, "left": 20.0})
+            ops.apply_operation(doc, {"op": "page_layout", "scope": "from_here", "block": "b3", "gutter_mm": 8})
+            self.assertEqual([s["id"] for s in doc["sections"]], ["s1", "s2"])
+            self.assertEqual([b["section"] for b in doc["blocks"]], ["s1", "s1", "s2", "s2"])
+            books = doc["extensions"]["slai.writer"]["book_layouts"]
+            self.assertEqual((books["s1"]["gutter_mm"], books["s2"]["gutter_mm"]), (5, 8))
+            ops.apply_operation(doc, {"op": "page_layout", "scope": "sections", "sections": ["s1"], "mirror": False})
+            self.assertNotIn("mirror", doc["extensions"]["slai.writer"]["book_layouts"]["s1"])
+            self.assertTrue(doc["extensions"]["slai.writer"]["book_layouts"]["s2"]["mirror"])
+        with self.subTest("one undo step restores everything"):
+            doc = sample(3)
+            before = copy.deepcopy(doc)
+            undo, _, _ = ops.apply_operation(doc, {"op": "page_layout", "scope": "from_here", "block": "b2", "mirror": True, "gutter_mm": 6,
+                                                   "margins_mm": {"inside": 22, "outside": 14}})
+            ops.apply_undo(doc, undo)
             self.assertEqual(doc, before)
-
-    def test_inside_outside_and_left_right_are_one_setting(self):
-        doc = sample(1)
-        with self.assertRaises(ops.OpError):
-            ops.apply_operation(doc, {"op": "page_layout", "scope": "document", "mirror": True, "margins_mm": {"left": 20, "inside": 30}})
-
-    def test_section_break_and_deleted_sections_keep_the_extension_in_step(self):
-        doc = sample(3)
-        ops.apply_operation(doc, {"op": "page_layout", "scope": "document", "mirror": True, "gutter_mm": 4})
-        ops.apply_operation(doc, {"op": "section_break", "block": "b2"})
-        self.assertEqual(doc["extensions"]["slai.writer"]["book_layouts"]["s2"], {"mirror": True, "gutter_mm": 4})   # the new section looks like the one before
-        doc["sections"] = [s for s in doc["sections"] if s["id"] != "s2"]
-        for b in doc["blocks"]:
-            b["section"] = "s1"
-        ops.apply_operation(doc, {"op": "text", "block": "b1", "start": 0, "end": 0, "insert": "x"})
-        self.assertEqual(list(doc["extensions"]["slai.writer"]["book_layouts"]), ["s1"])
-
-    def test_defaults_store_nothing_and_a_plain_document_is_untouched(self):
-        doc = sample(1)
-        ops.apply_operation(doc, {"op": "page_layout", "scope": "document", "mirror": False, "gutter_mm": 0})
-        self.assertNotIn("extensions", doc)
-
-    def test_top_gutter_and_right_binding(self):
-        page = {"size": "A4", "margins_mm": {"top": 25, "bottom": 25, "left": 20, "right": 15}}
-        self.assertEqual(book.effective_margins(page, {"gutter_mm": 10, "gutter_position": "top"}, 1)["top"], 35)
-        self.assertEqual(book.effective_margins(page, {"gutter_mm": 10, "gutter_position": "right"}, 1)["right"], 25)
-        self.assertEqual(book.effective_margins(page, {"gutter_mm": 10}, 1)["left"], 30)
+        with self.subTest("invalid settings change nothing"):
+            doc = sample(2)
+            before = copy.deepcopy(doc)
+            for bad in ({"gutter_mm": -1}, {"gutter_mm": 500}, {"gutter_mm": "5"}, {"gutter_position": "bottom"}, {"mirror": "yes"},
+                        {"margins_mm": {"left": -3}}, {"margins_mm": {"inside": 10}}, {"scope": "nowhere"},
+                        {"margins_mm": {"left": 150, "right": 40}},                        # leaves 20 mm
+                        {"mirror": True, "gutter_mm": 90, "margins_mm": {"inside": 50, "outside": 50}}):
+                with self.subTest(bad), self.assertRaises(ops.OpError):
+                    ops.apply_operation(doc, {"op": "page_layout", "scope": "document", **bad})
+                self.assertEqual(doc, before)
+        with self.subTest("inside outside and left right are one setting"):
+            doc = sample(1)
+            with self.assertRaises(ops.OpError):
+                ops.apply_operation(doc, {"op": "page_layout", "scope": "document", "mirror": True, "margins_mm": {"left": 20, "inside": 30}})
+        with self.subTest("section break and deleted sections keep the extension in step"):
+            doc = sample(3)
+            ops.apply_operation(doc, {"op": "page_layout", "scope": "document", "mirror": True, "gutter_mm": 4})
+            ops.apply_operation(doc, {"op": "section_break", "block": "b2"})
+            self.assertEqual(doc["extensions"]["slai.writer"]["book_layouts"]["s2"], {"mirror": True, "gutter_mm": 4})   # the new section looks like the one before
+            doc["sections"] = [s for s in doc["sections"] if s["id"] != "s2"]
+            for b in doc["blocks"]:
+                b["section"] = "s1"
+            ops.apply_operation(doc, {"op": "text", "block": "b1", "start": 0, "end": 0, "insert": "x"})
+            self.assertEqual(list(doc["extensions"]["slai.writer"]["book_layouts"]), ["s1"])
+        with self.subTest("defaults store nothing and a plain document is untouched"):
+            doc = sample(1)
+            ops.apply_operation(doc, {"op": "page_layout", "scope": "document", "mirror": False, "gutter_mm": 0})
+            self.assertNotIn("extensions", doc)
+        with self.subTest("top gutter and right binding"):
+            page = {"size": "A4", "margins_mm": {"top": 25, "bottom": 25, "left": 20, "right": 15}}
+            self.assertEqual(book.effective_margins(page, {"gutter_mm": 10, "gutter_position": "top"}, 1)["top"], 35)
+            self.assertEqual(book.effective_margins(page, {"gutter_mm": 10, "gutter_position": "right"}, 1)["right"], 25)
+            self.assertEqual(book.effective_margins(page, {"gutter_mm": 10}, 1)["left"], 30)
 
 
 class Exports(Workbench):

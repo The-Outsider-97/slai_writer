@@ -99,7 +99,8 @@ try {
     await drag({ x: body.x + 40, y: body.y + 60 }, { x: body.x + 340, y: body.y + 200 });
     await until(async () => (await boxes()).length === 1, "drawn box inserted");
     const s = await shapeOf();
-    ok(Math.abs(s.width_mm - 300 / (await rect(".writer-shape[data-textbox]")).w * s.width_mm) < 1, "rendered width matches the drawn width");
+    let shown = 0;
+    await until(async () => { shown = (await rect(".writer-shape[data-textbox]")).w; return Math.abs(s.width_mm - 300 / shown * s.width_mm) < 1; }, "rendered width matches the drawn width").catch((e) => { throw new Error(`${e.message}; drawn 300, shown ${shown}, saved ${s.width_mm} mm`); });
     eq(s.fill.color, "#fff4c2", "the Callout style was used"); ok(s.corners_mm[0] > 0, "rounded corners");
     ok(s.height_mm > 20 && s.width_mm > 50, `size from the drag: ${s.width_mm} x ${s.height_mm}`);
     // Escape cancels drawing
@@ -326,6 +327,28 @@ try {
     const grab2 = centre(await rect(".imgsel .tb-move"));
     await drag(grab2, { x: grab2.x + 60, y: grab2.y + 20 });
     await until(async () => (await shapeOf()).layout.x_mm !== pinned.layout.x_mm, "movable again");
+  });
+
+  await scenario("a slow server loses nothing: resizing right after typing keeps the text, and an answer that arrives while typing does not end it", async () => {
+    await fresh();
+    await insertDefault(); await page.keyboard.type("Start"); await page.keyboard.press("Escape");
+    await until(async () => (await shapeOf()).textbox.paragraphs[0].text === "Start", "first text saved");
+    await edgeClick(); await delay(300);
+    await page.route("**/api/docs/*/ops", async (route) => { const reply = await route.fetch(); await delay(900); await route.fulfill({ response: reply }); });
+    const before = await shapeOf();
+    await host().click({ position: { x: 40, y: 20 } });
+    await page.keyboard.press("End"); await page.keyboard.type(" typed"); await page.keyboard.press("Escape");
+    const grip = centre(await rect(".imgsel .ih.se"));
+    await drag(grip, { x: grip.x + 40, y: grip.y + 10 });                     // the text is still on its way
+    await until(async () => (await shapeOf()).width_mm > before.width_mm, "resized");
+    eq((await shapeOf()).textbox.paragraphs[0].text, "Start typed", "the text typed just before the resize");
+    await delay(1200);
+    await page.getByRole("toolbar", { name: "Text Box ribbon" }).getByRole("button", { name: "Pin Position" }).click();
+    await host().click({ position: { x: 40, y: 20 } });                       // typing starts before the answer about the pin is back
+    await page.keyboard.press("End"); await page.keyboard.type(" and more", { delay: 150 }); await page.keyboard.press("Escape");
+    await until(async () => (await shapeOf()).textbox.paragraphs[0].text === "Start typed and more", "typing went on through the answer");
+    eq((await shapeOf()).textbox.pinned, true, "and the box is pinned");
+    await until(async () => /Start typed and more/.test(await host().innerText()), "the page shows the same");
   });
 
   await scenario("lock freezes the whole object: no editing, no changes, no delete; unlock frees it", async () => {

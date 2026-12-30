@@ -62,73 +62,80 @@ def first(model, kind, pred=lambda n: True):
 
 
 class Preservation(unittest.TestCase):
-    def test_unmodified_source_is_byte_identical(self):
-        self.assertEqual(load().source, DOC)
-
-    def test_edit_leaves_other_blocks_byte_identical(self):
-        m = load()
-        before = blocks(m)
-        r = apply_edit(m, {"op": "replace", "node": first(m, "paragraph").id, "value": {"markdown": "Changed *text*."}})
-        after = blocks(r.model)
-        self.assertEqual(after[:2] + after[3:], before[:2] + before[3:])
-        self.assertEqual(after[2], "Changed *text*.")
-
-    def test_crlf_is_kept(self):
-        src = "# T\r\n\r\ntext\r\n"
-        r = apply_edit(load(src), {"op": "insert", "parent": 1, "value": {"type": "paragraph", "value": "more"}})
-        self.assertEqual(r.source.count("\n"), r.source.count("\r\n"))
+    def test_preservation(self):
+        with self.subTest("unmodified source is byte identical"):
+            self.assertEqual(load().source, DOC)
+        with self.subTest("edit leaves other blocks byte identical"):
+            m = load()
+            before = blocks(m)
+            r = apply_edit(m, {"op": "replace", "node": first(m, "paragraph").id, "value": {"markdown": "Changed *text*."}})
+            after = blocks(r.model)
+            self.assertEqual(after[:2] + after[3:], before[:2] + before[3:])
+            self.assertEqual(after[2], "Changed *text*.")
+        with self.subTest("crlf is kept"):
+            src = "# T\r\n\r\ntext\r\n"
+            r = apply_edit(load(src), {"op": "insert", "parent": 1, "value": {"type": "paragraph", "value": "more"}})
+            self.assertEqual(r.source.count("\n"), r.source.count("\r\n"))
 
 
 class Operations(unittest.TestCase):
-    def test_insert_remove_duplicate_at_the_document_level(self):
-        m = load()
-        n0 = len(blocks(m))
-        r = apply_edit(m, {"op": "insert", "parent": m.root, "index": 1, "value": {"type": "heading", "value": "Intro", "level": 2}})
-        self.assertEqual(blocks(r.model)[1], "## Intro")
-        self.assertEqual(len(blocks(r.model)), n0 + 1)
-        r = apply_edit(m, {"op": "remove", "node": first(m, "table").id})
-        self.assertNotIn("| 1 | 2 |", r.source)
-        self.assertEqual(len(blocks(r.model)), n0 - 1)
-        r = apply_edit(m, {"op": "duplicate", "node": first(m, "paragraph").id})
-        self.assertEqual(blocks(r.model)[2], blocks(r.model)[3])
-
-    def test_remove_first_and_last_blocks_keep_the_spacing_tidy(self):
-        r = apply_edit(load("a\n\nb\n\nc\n"), {"op": "remove", "path": "/2"})
-        self.assertEqual(r.source, "a\n\nb\n")
-        r = apply_edit(load("a\n\nb\n\nc\n"), {"op": "remove", "path": "/0"})
-        self.assertEqual(r.source, "b\n\nc\n")
-        r = apply_edit(load("a\n\nb\n\nc"), {"op": "remove", "path": "/2"})
-        self.assertEqual(r.source, "a\n\nb\n")
-
-    def test_task_toggle_and_list_items(self):
-        m = load()
-        lst = first(m, "list")
-        r = apply_edit(m, {"op": "toggle_task", "node": lst.children[0]})
-        self.assertIn("- [x] write", r.source)
-        r = apply_edit(m, {"op": "toggle_task", "node": lst.children[1]})
-        self.assertIn("- [ ] test", r.source)
-        r = apply_edit(m, {"op": "insert", "parent": lst.id, "index": 1, "value": {"type": "task", "value": "review"}})
-        self.assertIn("- [ ] write\n- [ ] review\n- [x] test", r.source)
-        r = apply_edit(m, {"op": "remove", "node": lst.children[0]})
-        self.assertNotIn("write", r.source)
-        self.assertIn("- [x] test", r.source)
-        r = apply_edit(load("- only\n"), {"op": "remove", "path": "/0/0"})
-        self.assertEqual(blocks(r.model), [])
-
-    def test_ordered_list_item_insert_uses_a_valid_marker(self):
-        r = apply_edit(load("3. a\n4. b\n"), {"op": "insert", "parent": 2, "index": 1, "value": "x"})
-        self.assertEqual(r.source, "3. a\n4. x\n4. b\n")
-
-    def test_table_cell_and_rows(self):
-        m = load()
-        tab = first(m, "table")
-        cell = m.nodes[m.nodes[tab.children[1]].children[1]]
-        r = apply_edit(m, {"op": "set_cell", "node": cell.id, "text": "a|b"})
-        self.assertIn("| 1 | a\\|b |", r.source)
-        r = apply_edit(m, {"op": "insert", "parent": tab.id, "value": {"json": ["3"]}})
-        self.assertIn("| 1 | 2 |\n| 3 |  |", r.source)
-        with self.assertRaises(EditError):
-            apply_edit(m, {"op": "remove", "node": tab.children[0]})
+    def test_operations(self):
+        with self.subTest("insert remove duplicate at the document level"):
+            m = load()
+            n0 = len(blocks(m))
+            r = apply_edit(m, {"op": "insert", "parent": m.root, "index": 1, "value": {"type": "heading", "value": "Intro", "level": 2}})
+            self.assertEqual(blocks(r.model)[1], "## Intro")
+            self.assertEqual(len(blocks(r.model)), n0 + 1)
+            r = apply_edit(m, {"op": "remove", "node": first(m, "table").id})
+            self.assertNotIn("| 1 | 2 |", r.source)
+            self.assertEqual(len(blocks(r.model)), n0 - 1)
+            r = apply_edit(m, {"op": "duplicate", "node": first(m, "paragraph").id})
+            self.assertEqual(blocks(r.model)[2], blocks(r.model)[3])
+        with self.subTest("remove first and last blocks keep the spacing tidy"):
+            r = apply_edit(load("a\n\nb\n\nc\n"), {"op": "remove", "path": "/2"})
+            self.assertEqual(r.source, "a\n\nb\n")
+            r = apply_edit(load("a\n\nb\n\nc\n"), {"op": "remove", "path": "/0"})
+            self.assertEqual(r.source, "b\n\nc\n")
+            r = apply_edit(load("a\n\nb\n\nc"), {"op": "remove", "path": "/2"})
+            self.assertEqual(r.source, "a\n\nb\n")
+        with self.subTest("task toggle and list items"):
+            m = load()
+            lst = first(m, "list")
+            r = apply_edit(m, {"op": "toggle_task", "node": lst.children[0]})
+            self.assertIn("- [x] write", r.source)
+            r = apply_edit(m, {"op": "toggle_task", "node": lst.children[1]})
+            self.assertIn("- [ ] test", r.source)
+            r = apply_edit(m, {"op": "insert", "parent": lst.id, "index": 1, "value": {"type": "task", "value": "review"}})
+            self.assertIn("- [ ] write\n- [ ] review\n- [x] test", r.source)
+            r = apply_edit(m, {"op": "remove", "node": lst.children[0]})
+            self.assertNotIn("write", r.source)
+            self.assertIn("- [x] test", r.source)
+            r = apply_edit(load("- only\n"), {"op": "remove", "path": "/0/0"})
+            self.assertEqual(blocks(r.model), [])
+        with self.subTest("ordered list item insert uses a valid marker"):
+            r = apply_edit(load("3. a\n4. b\n"), {"op": "insert", "parent": 2, "index": 1, "value": "x"})
+            self.assertEqual(r.source, "3. a\n4. x\n4. b\n")
+        with self.subTest("table cell and rows"):
+            m = load()
+            tab = first(m, "table")
+            cell = m.nodes[m.nodes[tab.children[1]].children[1]]
+            r = apply_edit(m, {"op": "set_cell", "node": cell.id, "text": "a|b"})
+            self.assertIn("| 1 | a\\|b |", r.source)
+            r = apply_edit(m, {"op": "insert", "parent": tab.id, "value": {"json": ["3"]}})
+            self.assertIn("| 1 | 2 |\n| 3 |  |", r.source)
+            with self.assertRaises(EditError):
+                apply_edit(m, {"op": "remove", "node": tab.children[0]})
+        with self.subTest("move block and list item"):
+            m = load()
+            para = first(m, "paragraph")
+            r = apply_edit(m, {"op": "move", "node": para.id, "parent": m.root, "index": len(blocks(m))})
+            self.assertTrue(blocks(r.model)[-1].startswith("Intro with"))
+            self.assertEqual(r.model.nodes[para.id].kind, "paragraph")
+            lst = first(m, "list")
+            r = apply_edit(m, {"op": "move", "node": lst.children[1], "parent": lst.id, "index": 0})
+            self.assertTrue(r.source.index("- [x] test") < r.source.index("- [ ] write"))
+            with self.assertRaises(EditError):
+                apply_edit(m, {"op": "move", "node": lst.children[1], "parent": m.root, "index": 0})
 
     def test_headings(self):
         m = load()
@@ -165,37 +172,25 @@ class Operations(unittest.TestCase):
         with self.assertRaises(EditError):
             apply_edit(m, {"op": "move_section", "node": usage.id, "index": usage.index + 2})
 
-    def test_move_block_and_list_item(self):
-        m = load()
-        para = first(m, "paragraph")
-        r = apply_edit(m, {"op": "move", "node": para.id, "parent": m.root, "index": len(blocks(m))})
-        self.assertTrue(blocks(r.model)[-1].startswith("Intro with"))
-        self.assertEqual(r.model.nodes[para.id].kind, "paragraph")
-        lst = first(m, "list")
-        r = apply_edit(m, {"op": "move", "node": lst.children[1], "parent": lst.id, "index": 0})
-        self.assertTrue(r.source.index("- [x] test") < r.source.index("- [ ] write"))
-        with self.assertRaises(EditError):
-            apply_edit(m, {"op": "move", "node": lst.children[1], "parent": m.root, "index": 0})
-
 
 class Embedded(unittest.TestCase):
-    def test_json_in_a_code_block_and_yaml_front_matter_are_edited_structurally(self):
-        m = load()
-        obj = first(m, "object")
-        r = apply_edit(m, {"op": "insert", "parent": obj.id, "key": "b", "value": {"json": [1, 2]}})
-        self.assertIn('```json\n{"a": 1, "b": [1, 2]}\n```', r.source)
-        self.assertEqual(r.model.nodes[r.select].key if r.select else None, "b")
-        mapping = first(m, "mapping")
-        r = apply_edit(m, {"op": "replace", "node": mapping.children[0], "value": {"type": "string", "value": "New"}})
-        self.assertTrue(r.source.startswith("---\ntitle: New\n---\n"))
-        a = m.resolve("/2/0") if False else None
-        r = apply_edit(m, {"op": "remove", "node": first(m, "number").id})
-        self.assertIn("{}", r.source)
-
-    def test_invalid_embedded_result_is_refused(self):
-        m = load()
-        with self.assertRaises(EditError):
-            apply_edit(m, {"op": "replace", "node": first(m, "number").id, "value": {"raw": "{bad"}})
+    def test_embedded(self):
+        with self.subTest("json in a code block and yaml front matter are edited structurally"):
+            m = load()
+            obj = first(m, "object")
+            r = apply_edit(m, {"op": "insert", "parent": obj.id, "key": "b", "value": {"json": [1, 2]}})
+            self.assertIn('```json\n{"a": 1, "b": [1, 2]}\n```', r.source)
+            self.assertEqual(r.model.nodes[r.select].key if r.select else None, "b")
+            mapping = first(m, "mapping")
+            r = apply_edit(m, {"op": "replace", "node": mapping.children[0], "value": {"type": "string", "value": "New"}})
+            self.assertTrue(r.source.startswith("---\ntitle: New\n---\n"))
+            a = m.resolve("/2/0") if False else None
+            r = apply_edit(m, {"op": "remove", "node": first(m, "number").id})
+            self.assertIn("{}", r.source)
+        with self.subTest("invalid embedded result is refused"):
+            m = load()
+            with self.assertRaises(EditError):
+                apply_edit(m, {"op": "replace", "node": first(m, "number").id, "value": {"raw": "{bad"}})
 
 
 class Refusals(unittest.TestCase):

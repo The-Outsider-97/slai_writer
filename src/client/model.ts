@@ -162,12 +162,13 @@ export class OpQueue {
     return this.held.some((request) => touches(request.op));
   }
 
-  send(op: Op): Promise<Patch> {
-    return this.submit("ops", { op }, op);
+  /** `prepare` makes the operation anew from the document as it is when this operation's turn comes. */
+  send(op: Op, prepare?: () => Op): Promise<Patch> {
+    return this.submit("ops", { op }, op, prepare);
   }
 
   /** A change sent to `/docs/{sid}/{action}` that the server applies at most once (operations, undo, redo). */
-  submit<T = Patch>(action: string, body: Record<string, unknown>, op: Op): Promise<T> {
+  submit<T = Patch>(action: string, body: Record<string, unknown>, op: Op, prepare?: () => Op): Promise<T> {
     return this.enqueue(async () => {
       const request: Request = { path: `/docs/${encodeURIComponent(this.model.sid)}/${action}`, body: { ...body, opId: crypto.randomUUID() }, op, sent: false };
       try {
@@ -176,6 +177,7 @@ export class OpQueue {
         if (unreachable(error) && keptForLater(op)) this.hold(request);
         throw error;
       }
+      if (prepare) { request.op = prepare(); request.body["op"] = request.op; }
       try {
         return await this.deliver<T>(request);
       } catch (error) {

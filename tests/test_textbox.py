@@ -30,9 +30,21 @@ def box(paragraphs=None, **extra):
 
 
 class TextBoxSchema(unittest.TestCase):
-    def test_a_valid_text_box_round_trips_through_validation(self):
-        shape = box()
-        self.assertEqual(validate_shape(shape), shape)
+    def test_text_box_schema(self):
+        with self.subTest("a valid text box round trips through validation"):
+            shape = box()
+            self.assertEqual(validate_shape(shape), shape)
+        with self.subTest("validation never mutates its input"):
+            shape = box()
+            before = copy.deepcopy(shape)
+            validate_shape(shape)
+            self.assertEqual(shape, before)
+        with self.subTest("non bmp text uses utf16 offsets"):
+            paragraphs = [{"text": "🧠 brain", "spans": [{"type": "format", "start": 3, "end": 8, "italic": True}]}]
+            validate_shape(box(paragraphs))
+            paragraphs[0]["spans"][0]["end"] = 9
+            with self.assertRaises(OpError):
+                validate_shape(box(paragraphs))
 
     def test_every_rejection_names_a_real_problem(self):
         cases = {
@@ -61,19 +73,6 @@ class TextBoxSchema(unittest.TestCase):
                 mutate(bad)
                 with self.assertRaises(OpError):
                     validate_shape(bad)
-
-    def test_validation_never_mutates_its_input(self):
-        shape = box()
-        before = copy.deepcopy(shape)
-        validate_shape(shape)
-        self.assertEqual(shape, before)
-
-    def test_non_bmp_text_uses_utf16_offsets(self):
-        paragraphs = [{"text": "🧠 brain", "spans": [{"type": "format", "start": 3, "end": 8, "italic": True}]}]
-        validate_shape(box(paragraphs))
-        paragraphs[0]["spans"][0]["end"] = 9
-        with self.assertRaises(OpError):
-            validate_shape(box(paragraphs))
 
     def test_a_plain_shape_without_a_textbox_is_unchanged(self):
         shape = box()
@@ -189,47 +188,44 @@ class TextBoxDocument(Workbench):
 
 
 class TextBoxExport(unittest.TestCase):
-    def test_paragraph_styles_reach_the_painter(self):
-        shape = validate_shape(box([{"text": "Big", "role": "heading1"}, {"text": "small", "align": "right"}, {"text": "item", "list": "bullet"},
-                                    {"text": "one", "list": "number"}, {"text": "two", "list": "number"}]))
-        painted = textbox_text(shape, None)
-        self.assertEqual(painted["content"], "Big\nsmall\n• item\n1. one\n2. two")
-        self.assertGreater(painted["per_char"][0]["base"]["font_size_pt"], painted["per_char"][5]["base"]["font_size_pt"])
-        self.assertTrue(painted["per_char"][0]["base"]["bold"])
-        self.assertEqual(painted["per_char"][5]["align"], "right")
-        self.assertEqual(painted["valign"], "top")
-
-    def test_a_named_style_comes_from_the_document_definition(self):
-        styles = {"paragraph": {"Scripture": {"font_family": "Times New Roman", "font_size_pt": 11, "italic": True, "align": "left"}}}
-        shape = validate_shape(box([{"text": "Word", "style": "Scripture"}]))
-        painted = textbox_text(shape, styles)
-        self.assertEqual(painted["per_char"][0]["base"]["font_size_pt"], 11.0)
-        self.assertTrue(painted["per_char"][0]["base"]["italic"])
-
-    def test_scripture_without_a_document_definition_uses_the_built_in_one(self):
-        shape = validate_shape(box([{"text": "Word", "style": "Scripture"}]))
-        painted = textbox_text(shape, None)
-        self.assertTrue(painted["per_char"][0]["base"]["italic"])
-        self.assertEqual(painted["per_char"][0]["base"]["font_size_pt"], 11.0)
-        edited = textbox_text(shape, {"paragraph": {"Scripture": {"italic": False, "font_size_pt": 14}}})   # the person's own edit wins
-        self.assertFalse(edited["per_char"][0]["base"]["italic"])
-        self.assertEqual(edited["per_char"][0]["base"]["font_size_pt"], 14.0)
-
-    def test_spans_move_with_their_paragraph(self):
-        shape = validate_shape(box([{"text": "ab"}, {"text": "cdef", "spans": [{"type": "format", "start": 1, "end": 3, "bold": True}]}]))
-        painted = textbox_text(shape, None)
-        self.assertEqual(painted["content"], "ab\ncdef")
-        self.assertEqual((painted["spans"][0]["start"], painted["spans"][0]["end"]), (4, 6))
-
-    def test_png_is_rendered_and_differs_with_the_text(self):
-        a, width = render_shape_png(validate_shape(box()))
-        b, _ = render_shape_png(validate_shape(box([{"text": "Something else entirely"}])))
-        from PIL import Image
-        image = Image.open(io.BytesIO(a))
-        self.assertGreater(image.width, 100)
-        self.assertGreater(width, 80)
-        self.assertNotEqual(a, b)
-        self.assertIsNotNone(image.getchannel("A").getbbox())
+    def test_text_box_export(self):
+        with self.subTest("paragraph styles reach the painter"):
+            shape = validate_shape(box([{"text": "Big", "role": "heading1"}, {"text": "small", "align": "right"}, {"text": "item", "list": "bullet"},
+                                        {"text": "one", "list": "number"}, {"text": "two", "list": "number"}]))
+            painted = textbox_text(shape, None)
+            self.assertEqual(painted["content"], "Big\nsmall\n• item\n1. one\n2. two")
+            self.assertGreater(painted["per_char"][0]["base"]["font_size_pt"], painted["per_char"][5]["base"]["font_size_pt"])
+            self.assertTrue(painted["per_char"][0]["base"]["bold"])
+            self.assertEqual(painted["per_char"][5]["align"], "right")
+            self.assertEqual(painted["valign"], "top")
+        with self.subTest("a named style comes from the document definition"):
+            styles = {"paragraph": {"Scripture": {"font_family": "Times New Roman", "font_size_pt": 11, "italic": True, "align": "left"}}}
+            shape = validate_shape(box([{"text": "Word", "style": "Scripture"}]))
+            painted = textbox_text(shape, styles)
+            self.assertEqual(painted["per_char"][0]["base"]["font_size_pt"], 11.0)
+            self.assertTrue(painted["per_char"][0]["base"]["italic"])
+        with self.subTest("scripture without a document definition uses the built in one"):
+            shape = validate_shape(box([{"text": "Word", "style": "Scripture"}]))
+            painted = textbox_text(shape, None)
+            self.assertTrue(painted["per_char"][0]["base"]["italic"])
+            self.assertEqual(painted["per_char"][0]["base"]["font_size_pt"], 11.0)
+            edited = textbox_text(shape, {"paragraph": {"Scripture": {"italic": False, "font_size_pt": 14}}})   # the person's own edit wins
+            self.assertFalse(edited["per_char"][0]["base"]["italic"])
+            self.assertEqual(edited["per_char"][0]["base"]["font_size_pt"], 14.0)
+        with self.subTest("spans move with their paragraph"):
+            shape = validate_shape(box([{"text": "ab"}, {"text": "cdef", "spans": [{"type": "format", "start": 1, "end": 3, "bold": True}]}]))
+            painted = textbox_text(shape, None)
+            self.assertEqual(painted["content"], "ab\ncdef")
+            self.assertEqual((painted["spans"][0]["start"], painted["spans"][0]["end"]), (4, 6))
+        with self.subTest("png is rendered and differs with the text"):
+            a, width = render_shape_png(validate_shape(box()))
+            b, _ = render_shape_png(validate_shape(box([{"text": "Something else entirely"}])))
+            from PIL import Image
+            image = Image.open(io.BytesIO(a))
+            self.assertGreater(image.width, 100)
+            self.assertGreater(width, 80)
+            self.assertNotEqual(a, b)
+            self.assertIsNotNone(image.getchannel("A").getbbox())
 
     def test_a_text_box_becomes_a_figure_for_pdf_and_the_original_is_untouched(self):
         from applications.slai_writer.session import sldc

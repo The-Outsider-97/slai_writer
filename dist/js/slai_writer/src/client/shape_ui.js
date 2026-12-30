@@ -350,7 +350,7 @@ export async function editShape(ctx, id) {
                                 wrap: wrap.select.value,
                                 layer: wrap.select.value !== "none" ? "content" : layer.select.value };
                         }
-                        await ctx.ed.op({ op: "shape_set", block: id, shape: s, label: "format shape" });
+                        await ctx.ed.op({ op: "shape_set", block: id, shape: s, label: "format shape" }, new Map([[id, old]]));
                         return true;
                     }
                     catch (e) {

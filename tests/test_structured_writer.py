@@ -495,39 +495,37 @@ class LargeDocumentPicture(unittest.TestCase):
 class NodeInfo(unittest.TestCase):
     """The node endpoint: the exact data behind a clipped box row, for editing fields and for Move up / Move down."""
 
-    def test_strings_are_decoded_and_numbers_keep_their_text(self):
-        S = SV
-        ext = S.new_ext("json", json.dumps({"s": 'a "q"\nline', "n": 1, "x": []}).replace('"n": 1', '"n": 1.50'))
-        s = S.node_info(ext, "/s")
-        self.assertEqual((s["type"], s["value"], s["editable"], s["parent_kind"]), ("string", 'a "q"\nline', True, "object"))
-        n = S.node_info(ext, "/n")
-        self.assertEqual((n["type"], n["value"]), ("number", "1.50"))
-        self.assertEqual((n["index"], n["count"]), (1, 3))
-        x = S.node_info(ext, "/x")
-        self.assertTrue(x["container"] and x["type"] == "array")
-
-    def test_long_values_are_not_clipped_and_huge_ones_are_not_editable_here(self):
-        S = SV
-        big = "x" * 30000
-        info = S.node_info(S.new_ext("json", json.dumps({"k": big})), "/k")
-        self.assertTrue(info["truncated"] and not info["editable"] and len(info["value"]) == S.NODE_TEXT_LIMIT)
-        mid = "y" * 5000
-        self.assertEqual(S.node_info(S.new_ext("json", json.dumps({"k": mid})), "/k")["value"], mid)
-
-    def test_yaml_scalars_aliases_and_markdown(self):
-        S = SV
-        y = S.new_ext("yaml", "a: 'it''s'\nb: &x 1\nc: *x\n")
-        self.assertEqual(S.node_info(y, "/a")["value"], "it's")
-        alias = S.node_info(y, "/c")
-        self.assertEqual((alias["type"], alias["editable"]), ("alias", False))
-        md = S.node_info(S.new_ext("markdown", "# T\n\ntext\n"), "")
-        self.assertFalse(md["editable"])
-
-    def test_a_missing_path_and_an_invalid_source_say_why(self):
-        S = SV
-        with self.assertRaises(S.StructuredError) as e:
-            S.node_info(S.new_ext("json", '{"a": 1}'), "/zz")
-        self.assertEqual(e.exception.code, "no_such_path")
-        with self.assertRaises(S.StructuredError) as e:
-            S.node_info(S.new_ext("json", '{"a": 1}'), "bad")
-        self.assertEqual(e.exception.code, "bad_path")
+    def test_node_info(self):
+        with self.subTest("strings are decoded and numbers keep their text"):
+            S = SV
+            ext = S.new_ext("json", json.dumps({"s": 'a "q"\nline', "n": 1, "x": []}).replace('"n": 1', '"n": 1.50'))
+            s = S.node_info(ext, "/s")
+            self.assertEqual((s["type"], s["value"], s["editable"], s["parent_kind"]), ("string", 'a "q"\nline', True, "object"))
+            n = S.node_info(ext, "/n")
+            self.assertEqual((n["type"], n["value"]), ("number", "1.50"))
+            self.assertEqual((n["index"], n["count"]), (1, 3))
+            x = S.node_info(ext, "/x")
+            self.assertTrue(x["container"] and x["type"] == "array")
+        with self.subTest("long values are not clipped and huge ones are not editable here"):
+            S = SV
+            big = "x" * 30000
+            info = S.node_info(S.new_ext("json", json.dumps({"k": big})), "/k")
+            self.assertTrue(info["truncated"] and not info["editable"] and len(info["value"]) == S.NODE_TEXT_LIMIT)
+            mid = "y" * 5000
+            self.assertEqual(S.node_info(S.new_ext("json", json.dumps({"k": mid})), "/k")["value"], mid)
+        with self.subTest("yaml scalars aliases and markdown"):
+            S = SV
+            y = S.new_ext("yaml", "a: 'it''s'\nb: &x 1\nc: *x\n")
+            self.assertEqual(S.node_info(y, "/a")["value"], "it's")
+            alias = S.node_info(y, "/c")
+            self.assertEqual((alias["type"], alias["editable"]), ("alias", False))
+            md = S.node_info(S.new_ext("markdown", "# T\n\ntext\n"), "")
+            self.assertFalse(md["editable"])
+        with self.subTest("a missing path and an invalid source say why"):
+            S = SV
+            with self.assertRaises(S.StructuredError) as e:
+                S.node_info(S.new_ext("json", '{"a": 1}'), "/zz")
+            self.assertEqual(e.exception.code, "no_such_path")
+            with self.assertRaises(S.StructuredError) as e:
+                S.node_info(S.new_ext("json", '{"a": 1}'), "bad")
+            self.assertEqual(e.exception.code, "bad_path")

@@ -1,7 +1,7 @@
 /** End-to-end tests: a real Writer server (own data folder, own library, own port) driven by a real Chromium.
  *  Run with `node tests_e2e/run.mjs` after `npm run build`. Needs `playwright` (resolved from NODE_PATH or node_modules) and python3.
  *  Nothing is mocked in the page; the server is the real one. Screenshots of failures go to tests_e2e/failures/. */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import net from "node:net";
@@ -122,6 +122,25 @@ await scenario("Ctrl+Enter inserts one boundary, and later Enter never repeats t
     return doc.blocks.some((b) => b.text === "Continues here") ? doc : null;
   }, "text after ordinary Enter");
   eq(document.blocks.filter((b) => b.attributes?.page_break_before === true).length, 1, "single persistent page break");
+});
+
+await scenario("what is typed right after a paragraph shortcut lands in that paragraph, complete, however slow the answer is", async () => {
+  const shortcuts = { "Control+Enter": "paragraph", "Control+Alt+1": "heading", "Control+Shift+8 Tab": "list_item", "Control+Shift+e": "paragraph", "Alt+Shift+ArrowUp": "paragraph" };
+  for (const lag of [0, 250]) {
+    await guest(); await newDoc();
+    await page.route("**/api/docs/*/ops", async (route) => { const reply = await route.fetch(); await sleep(lag); await route.fulfill({ response: reply }); });
+    for (const [n, [keys, type]] of Object.entries(shortcuts).entries()) {
+      if (n) await page.keyboard.press("Control+End");
+      if (n) { await page.keyboard.press("Enter"); await page.keyboard.press("Control+Alt+0"); }
+      await page.keyboard.type(`Item ${n}`);
+      await until(async () => (await blockTexts()).some((t) => t.endsWith(`:Item ${n}`)), `item ${n}`);
+      for (const key of keys.split(" ")) await page.keyboard.press(key);
+      await page.keyboard.type(" and some more words");
+      const wanted = keys === "Control+Enter" ? "paragraph: and some more words" : `${type}:Item ${n} and some more words`;
+      await until(async () => (await blockTexts()).includes(wanted), `after ${keys} with ${lag} ms: ${wanted}`, 15000).catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify(await blockTexts())}`); });
+    }
+    if (!lag) await page.close();
+  }
 });
 
 await scenario("ribbon fonts, size and paragraph/character spacing reach the actual SLDC blocks", async () => {
@@ -489,6 +508,35 @@ await scenario("version history lists a saved version and restoring makes a NEW 
   await until(async () => (await blockTexts()).includes("paragraph:More."), "second edit");
   await page.getByRole("button", { name: "Menu", exact: true }).click(); await page.getByRole("menuitem", { name: "Version history" }).click();
   await page.getByText(/Version history/i).first().waitFor();
+});
+
+await scenario("versions made before a document got its password are pointed out, and sealed once the person gives that password", async () => {
+  await guest(); await newDoc("Sealed");
+  await page.keyboard.type("Words from before the password."); await page.keyboard.press("Control+s");
+  await until(isSaved, "saved");
+  await api("POST", `/docs/${sid()}/versions`, { label: "Before the password" });
+  await page.keyboard.press("Control+s"); await until(isSaved, "saved again");
+  const { path } = (await api("GET", `/docs/${sid()}`)).body.data;
+  await api("POST", `/docs/${sid()}/close`, { discard: true });
+  const seal = spawnSync("python3", ["-c", "import sys; from pathlib import Path; from src.utils import sldc as S; p = Path(sys.argv[1]); p.write_bytes(S.dumps_package(S.loads_package(p.read_bytes()), recipients=[S.password_recipient('correct horse battery')]))", path], { cwd: slaiRoot, encoding: "utf8" });
+  ok(seal.status === 0, seal.stderr);
+  const opened = await api("POST", "/docs/open", { path, password: "correct horse battery" });
+  ok(opened.status < 300, JSON.stringify(opened.body).slice(0, 200));
+  await page.goto(`${base}/#/settings`);
+  await page.getByText("have earlier versions on this computer that open without the password").waitFor();
+  await page.goto(`${base}/#/versions/${opened.body.data.sid}`);
+  await page.getByRole("region", { name: "Versions without the password" }).waitFor();
+  const protect = page.getByRole("button", { name: "Protect these versions" });
+  await protect.click();
+  await page.getByRole("dialog").locator("input[type=password]").fill("a wrong password"); await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByText("That password does not open this document.").waitFor();
+  await page.getByRole("dialog").locator("input[type=password]").fill("correct horse battery"); await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByText("Every version of this document now needs its password.").waitFor();
+  await until(async () => await page.getByRole("region", { name: "Versions without the password" }).count() === 0, "the warning is gone");
+  const { versions, unsealed } = (await api("GET", `/docs/${opened.body.data.sid}/versions`)).body.data;
+  ok(unsealed === 0 && versions.length > 0 && versions.every((v) => v.encrypted), "every version is sealed");
+  const old = await api("POST", `/docs/${opened.body.data.sid}/versions/${versions.find((v) => v.label === "Before the password").id}/open`, {});
+  ok(old.body.data.blocks.some((b) => /Words from before the password/.test(b.text)), "and still opens with its text");
 });
 
 await scenario("settings, plans and help render; plans show the configured Workspace price", async () => {

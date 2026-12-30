@@ -11,6 +11,7 @@ import functools
 
 import copy
 import hashlib
+import hmac
 import logging
 import os
 import re
@@ -35,6 +36,8 @@ MAX_UNDO = 400
 MAX_REPLIES = 64          # answered operations remembered per document, for a browser that lost a reply
 COALESCE_SECONDS = 1.5
 MAX_OPEN = 24
+UNSEALED_NOTE = ("Version history holds versions of this document that open without its password. "
+                 "Choose Version history, then Protect these versions.")
 WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*", re.UNICODE)
 
 
@@ -156,6 +159,8 @@ class DocumentSession:
         self.last_snapshot_at = 0.0
         self.version_label = ""
         self.autosave: bool | None = None               # None = application preference
+        if password is not None and self.origin.get("kind") != "snapshot" and store.unsealed_snapshots(package.document["id"]):
+            self.notices.append(UNSEALED_NOTE)
 
     # ------------------------------------------------------------------------------------------------------- reading
     @property
@@ -636,6 +641,46 @@ class DocumentSession:
         self.store.add_snapshot(self.doc_id, self.to_bytes(theirs), kind="merge", label=label, revision_id=self._rid(theirs),
                                 revision_no=(theirs.document.get("revision") or {}).get("number"), words=0, signed=bool(theirs.signatures),
                                 encrypted=self.encrypted)
+
+    def seal_history(self, password: str | None) -> dict[str, Any]:
+        """Seal the versions of this protected document that were stored without its password. The person gives the password again: it is what will be
+        needed to open those versions. A plain copy goes only after its sealed copy was opened and found identical; no version is ever dropped.
+
+        Stretching the password takes a moment for every version, so the document is not locked: editing goes on meanwhile."""
+        if self.password is None:
+            raise BadRequest("This document has no password, so its versions cannot be protected with one.")
+        if not password or not hmac.compare_digest(password.encode("utf-8"), self.password.encode("utf-8")):
+            raise Forbidden("That password does not open this document." if password else "Enter this document's password to protect its versions.",
+                            details={"needsPassword": True})
+        S, sealed, failed = sldc(), 0, 0
+        for row in self.store.unsealed_snapshots(self.doc_id):
+            try:
+                original = load_bytes(self.store.snapshot_bytes(row["id"]), None)
+                data = S.dumps_package(original, recipients=[S.password_recipient(password)])
+                if S.dumps_package(load_bytes(data, password)) != S.dumps_package(original):
+                    raise ValueError("the sealed copy differs")
+                sealed += self.store.seal_snapshot(row, data)
+            except Forbidden:                                       # it was sealed already and only its row was out of date (see _follow_sealed)
+                continue
+            except (AppError, S.SLDCError, OSError, sqlite3.Error, ValueError) as exc:
+                failed += 1                                         # its plain copy stays as it was
+                LOG.warning("A version could not be sealed and was left as it was: %s", type(exc).__name__)
+        kept = 0
+        for row, plain in self.store.plain_leftovers(self.doc_id):
+            try:
+                if S.dumps_package(load_bytes(self.store.snapshot_bytes(row["id"]), password)) != S.dumps_package(load_bytes(plain.read_bytes(), None)):
+                    raise ValueError("the sealed copy differs")
+                plain.unlink()
+            except (AppError, S.SLDCError, OSError, ValueError) as exc:
+                kept += 1
+                LOG.warning("The plain copy of a sealed version could not be removed: %s", type(exc).__name__)
+        try:
+            self.store.drop_sealed_duplicates(self.doc_id)
+        except OSError as exc:                                      # sealed, so harmless: the next time gets them
+            LOG.warning("A spare sealed copy could not be removed: %s", type(exc).__name__)
+        with self.lock:
+            self.notices = [n for n in self.notices if n != UNSEALED_NOTE or failed or kept]
+        return {"sealed": sealed, "failed": failed, "plainFilesLeft": kept}
 
     def resolve_external(self, action: str, *, author: str | None = None, accept_conflicts: bool = False) -> dict[str, Any]:
         """The file changed on disk while this document had unsaved edits. ``merge``, ``keep_both``, ``overwrite`` or ``reload``."""

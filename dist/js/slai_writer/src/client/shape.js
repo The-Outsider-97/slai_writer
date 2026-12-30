@@ -10,6 +10,43 @@ export function shapeOf(block) {
     const value = block.extensions?.[SHAPE_KEY];
     return value?.version === 1 && SHAPE_KINDS.includes(value.kind) ? value : null;
 }
+/** The shapes an operation replaces, as the page holds them now. */
+export function shapesIn(op, find, basis = new Map()) {
+    if (op.op === "batch")
+        for (const inner of op["ops"] ?? [])
+            shapesIn(inner, find, basis);
+    else if (op.op === "shape_set" && typeof op["block"] === "string") {
+        const shape = shapeOf(find(op["block"]));
+        if (shape && !basis.has(op["block"]))
+            basis.set(op["block"], shape);
+    }
+    return basis;
+}
+const plainObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+/** `mine` was made from `basis`; `latest` is what the document holds by now. What `mine` changed is kept, everything else is `latest`. */
+function rebased(basis, mine, latest) {
+    if (JSON.stringify(mine) === JSON.stringify(basis))
+        return latest;
+    if (!plainObject(basis) || !plainObject(mine) || !plainObject(latest))
+        return mine;
+    const out = {};
+    for (const key of new Set([...Object.keys(latest), ...Object.keys(mine)])) {
+        const value = rebased(basis[key], mine[key], latest[key]);
+        if (value !== undefined)
+            out[key] = value;
+    }
+    return out;
+}
+/** A shape is replaced as a whole, so a change made while an earlier one was still on its way to the server would put the earlier one back.
+ *  Just before it is sent, the change is moved onto the shape as the document holds it then. */
+export function rebaseShapes(op, basis, find) {
+    if (op.op === "batch" && Array.isArray(op["ops"]))
+        return { ...op, ops: op["ops"].map(inner => rebaseShapes(inner, basis, find)) };
+    if (op.op !== "shape_set" || typeof op["block"] !== "string")
+        return op;
+    const from = basis.get(op["block"]), latest = shapeOf(find(op["block"]));
+    return from && latest && from !== latest ? { ...op, shape: rebased(from, op["shape"], latest) } : op;
+}
 export function defaultShape(kind) {
     return { version: 1, kind, width_mm: 60, height_mm: 40, rotation_deg: 0, opacity: 1,
         fill: { enabled: true, color: "#f1d24b", opacity: 1 },

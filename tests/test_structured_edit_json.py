@@ -29,39 +29,36 @@ def value_at(root, pointer: str):
 
 
 class Preservation(unittest.TestCase):
-    def test_untouched_source_is_byte_identical(self):
-        model = load(DOC)
-        self.assertEqual(model.source, DOC)
-        result = apply_edit(model, {"op": "replace", "path": "/name", "value": {"type": "string", "value": "y"}})
-        self.assertEqual(result.source, DOC.replace('"x"', '"y"'))
-
-    def test_edit_touches_only_its_own_span(self):
-        model = load(DOC)
-        result = apply_edit(model, {"op": "replace", "path": "/list/1", "value": {"raw": "2.50"}})
-        start, end = result.changed
-        self.assertEqual(result.source[:start], DOC[:start])
-        tail = len(result.source) - end
-        self.assertEqual(result.source[end:], DOC[len(DOC) - tail:])
-        self.assertIn("2.50", result.source)
-
-    def test_number_precision_is_preserved_verbatim(self):
-        model = load('{"n": 12345678901234567890.123456789e3, "m": 1}')
-        result = apply_edit(model, {"op": "replace", "path": "/m", "value": {"raw": "2"}})
-        self.assertIn("12345678901234567890.123456789e3", result.source)
-
-    def test_compact_and_pretty_styles_are_both_kept(self):
-        compact = load('{"a":[1,2],"b":{"c":3}}')
-        r = apply_edit(compact, {"op": "insert", "parent_path": "/a", "value": {"type": "number", "value": "9"}})
-        self.assertEqual(r.source, '{"a":[1,2,9],"b":{"c":3}}')
-        tabs = load('{\n\t"a": [\n\t\t1\n\t]\n}')
-        r = apply_edit(tabs, {"op": "insert", "parent_path": "/a", "value": {"type": "number", "value": "2"}})
-        self.assertEqual(r.source, '{\n\t"a": [\n\t\t1,\n\t\t2\n\t]\n}')
-
-    def test_crlf_is_kept(self):
-        model = load('{\r\n  "a": 1\r\n}\r\n')
-        r = apply_edit(model, {"op": "insert", "parent_path": "", "key": "b", "value": {"type": "number", "value": "2"}})
-        self.assertEqual(r.source.count("\n"), r.source.count("\r\n"))
-        self.assertEqual(json.loads(r.source), {"a": 1, "b": 2})
+    def test_preservation(self):
+        with self.subTest("untouched source is byte identical"):
+            model = load(DOC)
+            self.assertEqual(model.source, DOC)
+            result = apply_edit(model, {"op": "replace", "path": "/name", "value": {"type": "string", "value": "y"}})
+            self.assertEqual(result.source, DOC.replace('"x"', '"y"'))
+        with self.subTest("edit touches only its own span"):
+            model = load(DOC)
+            result = apply_edit(model, {"op": "replace", "path": "/list/1", "value": {"raw": "2.50"}})
+            start, end = result.changed
+            self.assertEqual(result.source[:start], DOC[:start])
+            tail = len(result.source) - end
+            self.assertEqual(result.source[end:], DOC[len(DOC) - tail:])
+            self.assertIn("2.50", result.source)
+        with self.subTest("number precision is preserved verbatim"):
+            model = load('{"n": 12345678901234567890.123456789e3, "m": 1}')
+            result = apply_edit(model, {"op": "replace", "path": "/m", "value": {"raw": "2"}})
+            self.assertIn("12345678901234567890.123456789e3", result.source)
+        with self.subTest("compact and pretty styles are both kept"):
+            compact = load('{"a":[1,2],"b":{"c":3}}')
+            r = apply_edit(compact, {"op": "insert", "parent_path": "/a", "value": {"type": "number", "value": "9"}})
+            self.assertEqual(r.source, '{"a":[1,2,9],"b":{"c":3}}')
+            tabs = load('{\n\t"a": [\n\t\t1\n\t]\n}')
+            r = apply_edit(tabs, {"op": "insert", "parent_path": "/a", "value": {"type": "number", "value": "2"}})
+            self.assertEqual(r.source, '{\n\t"a": [\n\t\t1,\n\t\t2\n\t]\n}')
+        with self.subTest("crlf is kept"):
+            model = load('{\r\n  "a": 1\r\n}\r\n')
+            r = apply_edit(model, {"op": "insert", "parent_path": "", "key": "b", "value": {"type": "number", "value": "2"}})
+            self.assertEqual(r.source.count("\n"), r.source.count("\r\n"))
+            self.assertEqual(json.loads(r.source), {"a": 1, "b": 2})
 
 
 class Operations(unittest.TestCase):
@@ -70,34 +67,32 @@ class Operations(unittest.TestCase):
         self.assertEqual(json.loads(result.source), expected)
         return result
 
-    def test_each_operation(self):
-        self.check(DOC, {"op": "remove", "path": "/obj/a"}, {"name": "x", "list": [1, 2, 3], "obj": {"b": [True, None]}, "last": "z"})
-        self.check(DOC, {"op": "rename", "path": "/name", "key": "title"}, {"title": "x", "list": [1, 2, 3], "obj": {"a": 1, "b": [True, None]}, "last": "z"})
-        self.check(DOC, {"op": "change_type", "path": "/list", "type": "string", "value": "s"}, {"name": "x", "list": "s", "obj": {"a": 1, "b": [True, None]}, "last": "z"})
-        r = self.check(DOC, {"op": "duplicate", "path": "/list/0"}, {"name": "x", "list": [1, 1, 2, 3], "obj": {"a": 1, "b": [True, None]}, "last": "z"})
-        self.assertEqual(r.model.pointer_of(r.select), "/list/1")
-
-    def test_move_between_containers_keeps_identity(self):
-        model = load(DOC)
-        node = model.resolve("/obj/b")
-        r = apply_edit(model, {"op": "move", "node": node.id, "parent_path": "/list", "index": 0})
-        self.assertEqual(json.loads(r.source)["list"][0], [True, None])
-        self.assertEqual(r.model.pointer_of(node.id), "/list/0")
-
-    def test_move_within_a_list_both_directions(self):
-        model = load('{"l": [1, 2, 3, 4]}')
-        n = model.resolve("/l/0")
-        r = apply_edit(model, {"op": "move", "node": n.id, "parent_path": "/l", "index": 3})
-        self.assertEqual(json.loads(r.source)["l"], [2, 3, 1, 4])
-        r = apply_edit(model, {"op": "move", "node": model.resolve("/l/3").id, "parent_path": "/l", "index": 0})
-        self.assertEqual(json.loads(r.source)["l"], [4, 1, 2, 3])
-
-    def test_batch_is_atomic(self):
-        model = load(DOC)
-        with self.assertRaises(EditError):
-            apply_edit(model, {"op": "batch", "ops": [{"op": "remove", "path": "/name"}, {"op": "remove", "path": "/missing"}]})
-        r = apply_edit(model, {"op": "batch", "ops": [{"op": "remove", "path": "/name"}, {"op": "remove", "path": "/last"}]})
-        self.assertEqual(set(json.loads(r.source)), {"list", "obj"})
+    def test_operations(self):
+        with self.subTest("each operation"):
+            self.check(DOC, {"op": "remove", "path": "/obj/a"}, {"name": "x", "list": [1, 2, 3], "obj": {"b": [True, None]}, "last": "z"})
+            self.check(DOC, {"op": "rename", "path": "/name", "key": "title"}, {"title": "x", "list": [1, 2, 3], "obj": {"a": 1, "b": [True, None]}, "last": "z"})
+            self.check(DOC, {"op": "change_type", "path": "/list", "type": "string", "value": "s"}, {"name": "x", "list": "s", "obj": {"a": 1, "b": [True, None]}, "last": "z"})
+            r = self.check(DOC, {"op": "duplicate", "path": "/list/0"}, {"name": "x", "list": [1, 1, 2, 3], "obj": {"a": 1, "b": [True, None]}, "last": "z"})
+            self.assertEqual(r.model.pointer_of(r.select), "/list/1")
+        with self.subTest("move between containers keeps identity"):
+            model = load(DOC)
+            node = model.resolve("/obj/b")
+            r = apply_edit(model, {"op": "move", "node": node.id, "parent_path": "/list", "index": 0})
+            self.assertEqual(json.loads(r.source)["list"][0], [True, None])
+            self.assertEqual(r.model.pointer_of(node.id), "/list/0")
+        with self.subTest("move within a list both directions"):
+            model = load('{"l": [1, 2, 3, 4]}')
+            n = model.resolve("/l/0")
+            r = apply_edit(model, {"op": "move", "node": n.id, "parent_path": "/l", "index": 3})
+            self.assertEqual(json.loads(r.source)["l"], [2, 3, 1, 4])
+            r = apply_edit(model, {"op": "move", "node": model.resolve("/l/3").id, "parent_path": "/l", "index": 0})
+            self.assertEqual(json.loads(r.source)["l"], [4, 1, 2, 3])
+        with self.subTest("batch is atomic"):
+            model = load(DOC)
+            with self.assertRaises(EditError):
+                apply_edit(model, {"op": "batch", "ops": [{"op": "remove", "path": "/name"}, {"op": "remove", "path": "/missing"}]})
+            r = apply_edit(model, {"op": "batch", "ops": [{"op": "remove", "path": "/name"}, {"op": "remove", "path": "/last"}]})
+            self.assertEqual(set(json.loads(r.source)), {"list", "obj"})
 
 
 class Refusals(unittest.TestCase):
@@ -120,23 +115,23 @@ class Refusals(unittest.TestCase):
 
 
 class Identity(unittest.TestCase):
-    def test_unaffected_elements_keep_their_ids(self):
-        model = load(DOC)
-        ids = {p: model.resolve(p).id for p in ("/name", "/list", "/list/2", "/obj/b", "/last")}
-        r = apply_edit(model, {"op": "insert", "parent_path": "/list", "index": 0, "value": {"type": "number", "value": "0"}})
-        for p, i in ids.items():
-            if p.startswith("/list/"):
-                continue
-            self.assertEqual(r.model.resolve(p).id, i, p)
-        self.assertEqual(r.model.resolve("/list/3").id, ids["/list/2"])
-
-    def test_a_changed_value_and_a_renamed_key_keep_their_ids(self):
-        model = load(DOC)
-        n = model.resolve("/name").id
-        r = apply_edit(model, {"op": "replace", "node": n, "value": {"type": "number", "value": "5"}})
-        self.assertEqual(r.model.resolve("/name").id, n)
-        r2 = apply_edit(model, {"op": "rename", "node": n, "key": "label"})
-        self.assertEqual(r2.model.resolve("/label").id, n)
+    def test_identity_keep_their_ids(self):
+        with self.subTest("unaffected elements keep their ids"):
+            model = load(DOC)
+            ids = {p: model.resolve(p).id for p in ("/name", "/list", "/list/2", "/obj/b", "/last")}
+            r = apply_edit(model, {"op": "insert", "parent_path": "/list", "index": 0, "value": {"type": "number", "value": "0"}})
+            for p, i in ids.items():
+                if p.startswith("/list/"):
+                    continue
+                self.assertEqual(r.model.resolve(p).id, i, p)
+            self.assertEqual(r.model.resolve("/list/3").id, ids["/list/2"])
+        with self.subTest("a changed value and a renamed key keep their ids"):
+            model = load(DOC)
+            n = model.resolve("/name").id
+            r = apply_edit(model, {"op": "replace", "node": n, "value": {"type": "number", "value": "5"}})
+            self.assertEqual(r.model.resolve("/name").id, n)
+            r2 = apply_edit(model, {"op": "rename", "node": n, "key": "label"})
+            self.assertEqual(r2.model.resolve("/label").id, n)
 
 
 # -- random edit sequences against a Python oracle -------------------------------------------------------------------------------

@@ -301,7 +301,7 @@ export async function editShape(ctx:DocCtx,id:string):Promise<void>{
           wrap:wrap.select.value as "none"|"top_bottom",
           layer:wrap.select.value!=="none"?"content":layer.select.value as "content"|"behind_text"|"in_front_of_text"};
       }
-      await ctx.ed.op({op:"shape_set",block:id,shape:s,label:"format shape"});return true;
+      await ctx.ed.op({op:"shape_set",block:id,shape:s,label:"format shape"},new Map([[id,old]]));return true;
       }catch(e){toast(errorText(e),{kind:"error"});return undefined;}
     }}]});
   await dialog.result;

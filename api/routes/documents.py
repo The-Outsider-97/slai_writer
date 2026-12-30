@@ -5,14 +5,16 @@ Editing is server-authoritative: the page sends operations tagged with the docum
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
-from ....tools.errors import BadRequest, NotFound
+from ....tools.errors import AppError, BadRequest, NotFound
 from ....tools.server import Request, Response, created, ok
 from ... import templates
 from ...app.commands.documents import close_document, travel_history
 from ...app.queries.documents import history_stack
 from ...app.services.document_lifecycle import create_document, open_saved_version, save_document_as
+from ...session import inspect
 from ..routing import base_version, clean_path, flag, operation_id, router, session_of, text, whole, who
 
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
@@ -171,7 +173,26 @@ def _version(row: dict[str, Any]) -> dict[str, Any]:
 @router.route("GET", "/api/docs/{sid}/versions")
 def versions(app, req: Request):
     session = session_of(app, req)
-    return {"versions": [_version(r) for r in app.store.snapshots(session.doc_id)], "current": session.revision_info()}
+    rows = app.store.snapshots(session.doc_id)
+    unsealed = sum(not r["encrypted"] for r in rows) + len(app.store.plain_leftovers(session.doc_id)) if session.encrypted else 0
+    return {"versions": [_version(r) for r in rows], "current": session.revision_info(), "unsealed": unsealed}
+
+
+@router.route("POST", "/api/docs/{sid}/versions/protect")
+def versions_protect(app, req: Request):
+    """Seal the versions of a protected document that were stored without its password."""
+    return session_of(app, req).seal_history(text(req.json(), "password", required=False, max_len=500) or None)
+
+
+@router.route("GET", "/api/versions/unsealed")
+def versions_unsealed(app, req: Request):
+    """Protected documents of this person whose history holds versions without the password: names and counts, never content."""
+    def protected(path: Path) -> bool:
+        try:
+            return inspect(path)["container"] == "encrypted"
+        except (AppError, OSError):                             # moved, on another drive or damaged: nothing is known about it
+            return False
+    return {"documents": app.store.unsealed_histories(app.profile_of(req)[0], protected)}
 
 
 @router.route("POST", "/api/docs/{sid}/versions")

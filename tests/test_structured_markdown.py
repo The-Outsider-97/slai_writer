@@ -22,33 +22,32 @@ def normalise(html: str) -> str:
 
 
 class Conformance(unittest.TestCase):
-    def test_every_commonmark_0_31_2_example_renders_as_the_spec_says(self):
-        md = MarkdownIt("commonmark")
-        examples = json.loads((FIX / "commonmark-0.31.2-examples.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(examples), 652)
-        wrong = [e["example"] for e in examples if normalise(md.render(e["markdown"])) != e["html"]]
-        self.assertEqual(wrong, [])
-
-    def test_the_gfm_table_and_strikethrough_examples(self):
-        md = MarkdownIt("commonmark").enable(["table", "strikethrough"])
-        examples = json.loads((FIX / "gfm-extension-examples.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(examples), 10)
-        self.assertEqual([e["example"] for e in examples if normalise(md.render(e["markdown"])) != e["html"]], [])
-
-    def test_the_adapter_accepts_every_spec_example_and_its_ranges_stay_inside_the_source(self):
-        """Markdown has no syntax errors: all 662 inputs parse, and no node escapes the text or overlaps a sibling."""
-        examples = (json.loads((FIX / "commonmark-0.31.2-examples.json").read_text(encoding="utf-8"))
-                    + json.loads((FIX / "gfm-extension-examples.json").read_text(encoding="utf-8")))
-        for e in examples:
-            result = parse_markdown(e["markdown"])
-            self.assertTrue(result.ok, e["example"])
-            m = result.model
-            for node in m.nodes.values():
-                self.assertTrue(0 <= node.start <= node.end <= len(e["markdown"]), (e["example"], node.kind))
-            for node in m.nodes.values():
-                kids = [m.nodes[c] for c in node.children]
-                for a, b in zip(kids, kids[1:]):
-                    self.assertLessEqual(a.end, b.start, (e["example"], a.kind, b.kind))
+    def test_conformance(self):
+        with self.subTest("every commonmark 0 31 2 example renders as the spec says"):
+            md = MarkdownIt("commonmark")
+            examples = json.loads((FIX / "commonmark-0.31.2-examples.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(examples), 652)
+            wrong = [e["example"] for e in examples if normalise(md.render(e["markdown"])) != e["html"]]
+            self.assertEqual(wrong, [])
+        with self.subTest("the gfm table and strikethrough examples"):
+            md = MarkdownIt("commonmark").enable(["table", "strikethrough"])
+            examples = json.loads((FIX / "gfm-extension-examples.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(examples), 10)
+            self.assertEqual([e["example"] for e in examples if normalise(md.render(e["markdown"])) != e["html"]], [])
+        # Markdown has no syntax errors: all 662 inputs parse, and no node escapes the text or overlaps a sibling.
+        with self.subTest("the adapter accepts every spec example and its ranges stay inside the source"):
+            examples = (json.loads((FIX / "commonmark-0.31.2-examples.json").read_text(encoding="utf-8"))
+                        + json.loads((FIX / "gfm-extension-examples.json").read_text(encoding="utf-8")))
+            for e in examples:
+                result = parse_markdown(e["markdown"])
+                self.assertTrue(result.ok, e["example"])
+                m = result.model
+                for node in m.nodes.values():
+                    self.assertTrue(0 <= node.start <= node.end <= len(e["markdown"]), (e["example"], node.kind))
+                for node in m.nodes.values():
+                    kids = [m.nodes[c] for c in node.children]
+                    for a, b in zip(kids, kids[1:]):
+                        self.assertLessEqual(a.end, b.start, (e["example"], a.kind, b.kind))
 
 
 DOC = """---
@@ -179,22 +178,20 @@ class Structure(unittest.TestCase):
 
 
 class Robustness(unittest.TestCase):
-    def test_every_input_parses(self):
-        for src in ("", "\n", "\r\n\r\n", "﻿# t", "#", "```", "|a|", "> " * 200 + "x", "- " * 200 + "x", "[" * 5000, "<" * 5000, "\x00"):
-            self.assertTrue(parse_markdown(src).ok, repr(src[:20]))
-
-    def test_crlf_ranges(self):
-        m = parse_markdown("# T\r\n\r\ntext\r\n").model
-        self.assertEqual([m.text(m.nodes[c]) for c in m.nodes[m.root].children], ["# T", "text"])
-
-    def test_limits(self):
-        self.assertEqual(parse_markdown("a\n\n" * 50, Limits(max_nodes=10)).diagnostics[0].code, "limit.nodes")
-        self.assertEqual(parse_markdown("x" * 50, Limits(max_source_chars=10)).diagnostics[0].code, "limit.source_size")
-
-    def test_html_is_data_never_interpreted(self):
-        m = parse_markdown("<script>alert(1)</script>\n\ntext <img src=x onerror=alert(1)>\n").model
-        self.assertEqual([m.nodes[c].kind for c in m.nodes[m.root].children], ["html", "paragraph"])
-        self.assertEqual(m.nodes[m.nodes[m.root].children[0]].meta["tag"], "script")
+    def test_robustness(self):
+        with self.subTest("every input parses"):
+            for src in ("", "\n", "\r\n\r\n", "﻿# t", "#", "```", "|a|", "> " * 200 + "x", "- " * 200 + "x", "[" * 5000, "<" * 5000, "\x00"):
+                self.assertTrue(parse_markdown(src).ok, repr(src[:20]))
+        with self.subTest("crlf ranges"):
+            m = parse_markdown("# T\r\n\r\ntext\r\n").model
+            self.assertEqual([m.text(m.nodes[c]) for c in m.nodes[m.root].children], ["# T", "text"])
+        with self.subTest("limits"):
+            self.assertEqual(parse_markdown("a\n\n" * 50, Limits(max_nodes=10)).diagnostics[0].code, "limit.nodes")
+            self.assertEqual(parse_markdown("x" * 50, Limits(max_source_chars=10)).diagnostics[0].code, "limit.source_size")
+        with self.subTest("html is data never interpreted"):
+            m = parse_markdown("<script>alert(1)</script>\n\ntext <img src=x onerror=alert(1)>\n").model
+            self.assertEqual([m.nodes[c].kind for c in m.nodes[m.root].children], ["html", "paragraph"])
+            self.assertEqual(m.nodes[m.nodes[m.root].children[0]].meta["tag"], "script")
 
 
 if __name__ == "__main__":

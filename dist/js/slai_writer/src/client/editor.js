@@ -19,6 +19,8 @@ import { resolveLook } from "./toc_layout.js";
 import { paintTocEntries } from "./toc_paint.js";
 import { BandEditor } from "./band_edit.js";
 import { AutoCorrect } from "./autocorrect_dom.js";
+import { rebaseShapes, shapesIn } from "./shape.js";
+import { isEditingTextBox } from "./textbox_edit.js";
 import { RULE_KEY } from "./rule_look.js";
 import { cleanInsert, diffText, MM_PX, splitLines, toCodepointEdit, toCodepoints } from "./textops.js";
 import { COLUMN_BREAK, OBJECT_CHAR, TEXT_TYPES } from "./types.js";
@@ -591,9 +593,12 @@ export class Editor {
             this.flushTimer = window.setTimeout(() => { void this.flush(); }, 60);
     }
     /** An operation from a command (not typing). Typed text is sent first so the order of events is the order of the person's actions. */
-    async op(op) {
+    /** `from`: the shapes that `op` was made from, when that was longer ago than this call (a drag, a dialog). */
+    async op(op, from) {
+        const find = (id) => this.model.block(id);
+        const basis = shapesIn(op, find, from);
         await this.flush();
-        return this.queue.send(op);
+        return this.queue.send(op, basis.size ? () => rebaseShapes(op, basis, find) : undefined);
     }
     async batch(ops, label) { return this.op({ op: "batch", ops, label }); }
     /** Other server calls that change the document: ordered with the edits, and their patch (if any) applied to the view. */
@@ -766,6 +771,10 @@ export class Editor {
     }
     /** Re-render one block in place and put the caret back where it was. */
     rerender(id, block, wrapper, selection, refreshDecor = true) {
+        if (isEditingTextBox(id)) {
+            this.deferred.add(id);
+            return;
+        } // drawing it again would end the editing and lose what was typed
         const saved = selection === undefined ? this.readSelection() : selection;
         const hadFocus = wrapper.contains(document.activeElement);
         const ctx = this.ctx();
@@ -792,6 +801,14 @@ export class Editor {
             this.restoreSelection(saved);
         if (refreshDecor)
             this.decor.refresh();
+    }
+    /** Draw a block again if a change to it arrived while its text box was being edited. */
+    drawDeferred(id) {
+        const block = this.model.block(id), wrapper = this.els.get(id);
+        if (this.deferred.delete(id) && block && wrapper) {
+            this.rerender(id, block, wrapper);
+            this.events.emit({ type: "layout" });
+        }
     }
     /** Called when typing has been sent and answered: bring deferred blocks in line with the server. */
     settle() {

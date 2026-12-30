@@ -81,6 +81,13 @@ is "bought".
 * A visual signature is a picture, not proof. Cryptographic signatures use your signing key (sealed in the data folder); verification tells you which
   revision is covered and whether later edits exist.
 * `.sldc` files may be encrypted with a password (SLDC's own recipient mechanism). Writer cannot recover a lost password.
+* **Versions stored without the password.** Two kinds exist: the other program's text from a clash or merge, which Writer before 24 December 2026 stored
+  unsealed, and versions made before a document got its password. Settings names the protected documents that have them (names and counts only); the
+  document says so when it opens. *Version history > Protect these versions* asks for the document's password and seals them with it. Each sealed copy is
+  opened and compared before the plain one is removed, no version is dropped, and an interrupted run can simply be repeated.
+  This cannot reach copies outside Writer's data folder: file backups, cloud or shadow copies, files sent to others. Delete those yourself, and choose a
+  new password if someone may have read them. A removed file can sometimes be recovered from a drive; only full-disk encryption guards against that.
+* Private notes, and the words they are attached to, are stored unencrypted in `writer.sqlite3`, also for a protected document.
 
 ## 8. Troubleshooting
 

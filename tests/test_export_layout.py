@@ -2,6 +2,7 @@
 
 Positions are read back from the real exported files, never from the model the writer was given.
 """
+import io
 import re
 import tempfile
 import types
@@ -352,17 +353,11 @@ class ExportLayoutTests(Workbench):
     # -- an independent reader ----------------------------------------------------------------------------------------------------
     def through_libreoffice(self, path):
         """Print the exported Word/RTF file with LibreOffice (a reader that is not ours) and return the positions of the words in the result."""
-        import shutil
-        import subprocess
-        soffice = shutil.which("soffice") or shutil.which("libreoffice")
-        independent.need(self, "LibreOffice", bool(soffice), "install it or put 'soffice' on PATH")
+        independent.need(self, "LibreOffice", bool(independent.soffice()), "install it or put 'soffice' on PATH")
         out = self.root / "lo"
         out.mkdir(exist_ok=True)
-        done = subprocess.run([soffice, "--headless", "--convert-to", "pdf", "--outdir", str(out), str(path)], capture_output=True, timeout=180,
-                              env={**__import__("os").environ, "HOME": str(self.root)})
-        pdf = out / (Path(path).stem + ".pdf")
-        independent.need(self, "LibreOffice conversion", done.returncode == 0 and pdf.exists(), (done.stderr or b"").decode("utf-8", "replace").strip()[:300])
-        return self.positions(pdf)
+        independent.to_pdf(Path(path), out)
+        return self.positions(out / (Path(path).stem + ".pdf"))
 
     def test_libreoffice_reads_the_word_and_rtf_columns_as_we_wrote_them(self):
         s = self.paragraphs(count=10, words=40)
@@ -430,17 +425,10 @@ class ExportLayoutTests(Workbench):
 
     def test_libreoffice_computes_the_same_contents_page_numbers_from_the_word_fields(self):
         s, report, d = self.contents_docx(leader="dots")
-        import shutil
-        import subprocess
-        soffice = shutil.which("soffice") or shutil.which("libreoffice")
-        independent.need(self, "LibreOffice", bool(soffice), "install it or put 'soffice' on PATH")
+        independent.need(self, "LibreOffice", bool(independent.soffice()), "install it or put 'soffice' on PATH")
         out = self.root / "lo2"
         out.mkdir()
-        done = subprocess.run([soffice, "--headless", "--convert-to", "pdf", "--outdir", str(out), report["path"]], capture_output=True, timeout=180,
-                              env={**__import__("os").environ, "HOME": str(self.root)})
-        pdf = out / (Path(report["path"]).stem + ".pdf")
-        independent.need(self, "LibreOffice conversion", done.returncode == 0 and pdf.exists(), (done.stderr or b"").decode("utf-8", "replace").strip()[:300])
-        with pdfplumber.open(pdf) as doc:
+        with pdfplumber.open(io.BytesIO(independent.to_pdf(Path(report["path"]), out))) as doc:
             texts = [(page.extract_text() or "") for page in doc.pages]
         rows = {m.group(1): int(m.group(2)) for m in re.finditer(r"^(Abstract|Introduction|Method|Results|Discussion|References)\W+(\d+)\s*$", texts[0], re.M)}
         self.assertEqual(len(rows), 6, texts[0][:400])
@@ -473,8 +461,7 @@ class ExportLayoutTests(Workbench):
         self.assertTrue(any("page numbers in the table of contents" in w for w in report["warnings"]))
         positions = self.through_libreoffice(report["path"])                  # it opens and shows the text
         self.assertIsInstance(positions, dict)
-        import shutil
-        if shutil.which("soffice"):
+        if independent.soffice():
             with pdfplumber.open(self.root / "lo" / "toc-rtf.pdf") as pdf:
                 first = pdf.pages[0].extract_text()
             self.assertRegex(first, r"Method\s*(?:- ?){5,}\s*\d+")

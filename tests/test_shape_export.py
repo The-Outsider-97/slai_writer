@@ -20,43 +20,42 @@ from applications.slai_writer.tests.test_shapes import sample
 
 
 class ShapeImageTests(unittest.TestCase):
-    def test_all_ten_shapes_are_real_pngs(self):
-        kinds = ("rectangle", "ellipse", "line", "triangle", "diamond",
-                 "pentagon", "hexagon", "star", "arrow", "plus")
-        for kind in kinds:
-            with self.subTest(kind=kind):
-                data, width = render_shape_png(sample(kind))
-                self.assertTrue(data.startswith(b"\x89PNG"))
-                with Image.open(io.BytesIO(data)) as image:
-                    self.assertEqual(image.mode, "RGBA")
-                    self.assertGreater(image.getbbox()[2], 0)
-                self.assertGreater(width, 50)
-
-    def test_shadow_rotated_and_translucent(self):
-        shape = sample("ellipse")
-        shape.update(rotation_deg=30, opacity=0.4)
-        shape["shadows"] = [
-            {"enabled": True, "color": "#111111", "opacity": .7,
-             "offset_x_mm": 8, "offset_y_mm": 8, "blur_mm": 2, "spread_mm": 1},
-            {"enabled": True, "color": "#888888", "opacity": .45,
-             "offset_x_mm": 13, "offset_y_mm": 13, "blur_mm": 0, "spread_mm": 0},
-        ]
-        data, full_width = render_shape_png(shape)
-        self.assertGreater(full_width, shape["width_mm"])
-        with Image.open(io.BytesIO(data)) as image:
-            self.assertLess(image.getextrema()[3][1], 255)
-            self.assertGreater(image.width, 20)
-
-    def test_ignores_unsupported_markup_and_larger_shapes_are_bounded(self):
-        shape = sample("star")
-        shape["width_mm"] = 1000
-        shape["height_mm"] = 1000
-        data, width = render_shape_png(shape)
-        with Image.open(io.BytesIO(data)) as image:
-            self.assertLessEqual(image.width, 5000)
-            self.assertLessEqual(image.height, 5000)
-        self.assertGreater(width, 0)
-        self.assertLess(len(data), 15_000_000)
+    def test_shape_image(self):
+        with self.subTest("all ten shapes are real pngs"):
+            kinds = ("rectangle", "ellipse", "line", "triangle", "diamond",
+                     "pentagon", "hexagon", "star", "arrow", "plus")
+            for kind in kinds:
+                with self.subTest(kind=kind):
+                    data, width = render_shape_png(sample(kind))
+                    self.assertTrue(data.startswith(b"\x89PNG"))
+                    with Image.open(io.BytesIO(data)) as image:
+                        self.assertEqual(image.mode, "RGBA")
+                        self.assertGreater(image.getbbox()[2], 0)
+                    self.assertGreater(width, 50)
+        with self.subTest("shadow rotated and translucent"):
+            shape = sample("ellipse")
+            shape.update(rotation_deg=30, opacity=0.4)
+            shape["shadows"] = [
+                {"enabled": True, "color": "#111111", "opacity": .7,
+                 "offset_x_mm": 8, "offset_y_mm": 8, "blur_mm": 2, "spread_mm": 1},
+                {"enabled": True, "color": "#888888", "opacity": .45,
+                 "offset_x_mm": 13, "offset_y_mm": 13, "blur_mm": 0, "spread_mm": 0},
+            ]
+            data, full_width = render_shape_png(shape)
+            self.assertGreater(full_width, shape["width_mm"])
+            with Image.open(io.BytesIO(data)) as image:
+                self.assertLess(image.getextrema()[3][1], 255)
+                self.assertGreater(image.width, 20)
+        with self.subTest("ignores unsupported markup and larger shapes are bounded"):
+            shape = sample("star")
+            shape["width_mm"] = 1000
+            shape["height_mm"] = 1000
+            data, width = render_shape_png(shape)
+            with Image.open(io.BytesIO(data)) as image:
+                self.assertLessEqual(image.width, 5000)
+                self.assertLessEqual(image.height, 5000)
+            self.assertGreater(width, 0)
+            self.assertLess(len(data), 15_000_000)
 
 
 class ShapeConversion(Workbench):

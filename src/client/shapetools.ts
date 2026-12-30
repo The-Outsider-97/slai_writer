@@ -157,9 +157,9 @@ export class ShapeTools {
     const up=(ev:PointerEvent)=>finish(ev,true),cancel=(ev:PointerEvent)=>finish(ev,false);
     handle.addEventListener("pointermove",onMove);handle.addEventListener("pointerup",up);handle.addEventListener("pointercancel",cancel);
   }
-  private async commit(shape:ShapeData,label:string):Promise<void>{
+  private async commit(shape:ShapeData,label:string,from:ShapeData):Promise<void>{
     if(!this.id)return;
-    try{await this.ed.op({op:"shape_set",block:this.id,shape,label});}
+    try{await this.ed.op({op:"shape_set",block:this.id,shape,label},new Map([[this.id,from]]));}
     catch(e){this.ed.failed(e);}
   }
   /** Live-paint the current affine proposal by changing DOM styles only.
@@ -214,7 +214,8 @@ export class ShapeTools {
       restore();
       if(!ok||!modified)return;
       const ops=proposed.map(item=>({op:"shape_set",block:item.id,shape:item.shape}));
-      void this.ed.op({op:"batch",ops,label:mode==="resize"?"resize shape group":"rotate shape group"})
+      void this.ed.op({op:"batch",ops,label:mode==="resize"?"resize shape group":"rotate shape group"},
+        new Map(original.map(({id,shape})=>[id,shape])))
         .catch(err=>this.ed.failed(err));
     });
     return true;
@@ -259,7 +260,7 @@ export class ShapeTools {
             corners_mm:original.corners_mm.map(c=>Math.min(c,w/2,finalH/2)),
             text:{...original.text,padding_mm:Math.min(original.text.padding_mm,w/4,finalH/4)}};
           if(floating&&original.layout)next.layout={...original.layout,x_mm:round(x),y_mm:round(y)};
-          void this.commit(next,"resize text box");
+          void this.commit(next,"resize text box",original);
         }else this.refresh();
       });
       return;
@@ -276,7 +277,7 @@ export class ShapeTools {
       if(ok&&(w!==original.width_mm||h!==original.height_mm)){
         const corners=original.corners_mm.map(x=>Math.min(x,w/2,h/2));
         const text={...original.text,padding_mm:Math.min(original.text.padding_mm,w/4,h/4)};
-        void this.commit({...original,width_mm:w,height_mm:h,corners_mm:corners,text},"resize shape");
+        void this.commit({...original,width_mm:w,height_mm:h,corners_mm:corners,text},"resize shape",original);
       }else this.refresh();
     });
   }
@@ -296,7 +297,7 @@ export class ShapeTools {
       this.refresh();
     },(_ev,ok)=>{
       node.style.transform=`rotate(${original.rotation_deg}deg)`;
-      if(ok&&angle!==original.rotation_deg)void this.commit({...original,rotation_deg:((angle+180)%360+360)%360-180},"rotate shape");
+      if(ok&&angle!==original.rotation_deg)void this.commit({...original,rotation_deg:((angle+180)%360+360)%360-180},"rotate shape",original);
       else this.refresh();
     });
   }

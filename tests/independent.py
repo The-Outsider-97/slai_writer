@@ -12,6 +12,7 @@ import io
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,13 +44,24 @@ def to_pdf(source: Path, out_dir: Path) -> bytes:
         raise RuntimeError("LibreOffice is not installed")
     profile = Path(tempfile.mkdtemp(prefix="lo-profile-"))
     try:
-        run = subprocess.run([binary, f"-env:UserInstallation={profile.as_uri()}", "--headless", "--norestore", "--convert-to", "pdf", "--outdir", str(out_dir), str(source)],
-                             capture_output=True, text=True, timeout=180)
+        # Its messages go to a file: `soffice` starts another program that inherits a pipe, so after a timeout reading a pipe would wait for ever.
+        with open(profile / "messages.txt", "w+b") as said:
+            process = subprocess.Popen([binary, f"-env:UserInstallation={(profile / 'user').as_uri()}", "--headless", "--norestore", "--convert-to", "pdf",
+                                        "--outdir", str(out_dir), str(source)], stdin=subprocess.DEVNULL, stdout=said, stderr=said)
+            try:
+                code = process.wait(timeout=180)
+            except subprocess.TimeoutExpired:
+                if sys.platform == "win32":
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, timeout=30, check=False)
+                process.kill()
+                raise
+            said.seek(0)
+            message = said.read().decode("utf-8", "replace").strip()
     finally:
         shutil.rmtree(profile, ignore_errors=True)
     produced = out_dir / (source.stem + ".pdf")
-    if run.returncode != 0 or not produced.exists():
-        raise RuntimeError(f"LibreOffice could not open {source.name}: {run.stderr.strip() or run.stdout.strip()}")
+    if code != 0 or not produced.exists():
+        raise RuntimeError(f"LibreOffice could not open {source.name}: {message}")
     return produced.read_bytes()
 
 

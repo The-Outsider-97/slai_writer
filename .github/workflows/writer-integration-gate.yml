@@ -96,6 +96,8 @@ jobs:
           $poppler = (Get-ChildItem "C:\ProgramData\chocolatey\lib\poppler" -Recurse -Filter pdftoppm.exe | Select-Object -First 1).DirectoryName
           if (-not $poppler) { throw "poppler's pdftoppm.exe was not found" }
           Add-Content $env:GITHUB_PATH $poppler
+          # LibreOffice's folder holds a python.exe of its own. The last line added is searched first, so the chosen Python stays `python`.
+          Add-Content $env:GITHUB_PATH $env:pythonLocation
 
       - name: Install Python dependencies
         run: |
@@ -105,6 +107,7 @@ jobs:
         run: >-
           python applications/slai_writer/ci/record.py --out manifest.json --mode ${{ matrix.target.mode }}
           --expect-slai ${{ matrix.target.slai }} --expect-documaster ${{ matrix.target.documaster }} --expect-writer ${{ github.sha }}
+          --expect-python ${{ matrix.target.python[runner.os] }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with: { name: "manifest-gate-${{ matrix.target.mode }}-${{ matrix.os }}", path: slai/manifest.json }
 
@@ -112,8 +115,8 @@ jobs:
         shell: bash
         run: |
           python --version
-          soffice --version || true
-          pdftoppm -v || true
+          pdftoppm -v
+          # LibreOffice is in the manifest above. `soffice --version` typed in a Windows shell starts the windowed program, which never returns.
           python -c "import citeproc, pdfplumber, pypdf, docx; print('python readers present')"
 
       - name: Integration gate (a skipped check fails the job)
@@ -151,6 +154,7 @@ jobs:
         run: >-
           python applications/slai_writer/ci/record.py --out manifest.json --mode ${{ matrix.target.mode }}
           --expect-slai ${{ matrix.target.slai }} --expect-documaster ${{ matrix.target.documaster }} --expect-writer ${{ github.sha }}
+          --expect-python ${{ matrix.target.python[runner.os] }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with: { name: "manifest-browser-${{ matrix.target.mode }}", path: slai/manifest.json }
       - name: Build, type-check, unit tests

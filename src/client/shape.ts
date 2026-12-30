@@ -1,5 +1,5 @@
 /** Declarative Writer vector geometry. No untrusted SVG or HTML is ever interpreted. */
-import type { Block, Span } from "./types.js";
+import type { Block, Op, Span } from "./types.js";
 import { segments } from "./textops.js";
 import { layoutContourText, shapeContourClip } from "./shape_contour.js";
 import { paintTextBoxBody, textBoxOf, type ParagraphStyler, type TextBoxData } from "./textbox.js";
@@ -32,6 +32,35 @@ export function shapeOf(block:Block|undefined):ShapeData|null {
   if(block?.type!=="paragraph"||block.text!=="")return null;
   const value=block.extensions?.[SHAPE_KEY] as ShapeData|undefined;
   return value?.version===1&&SHAPE_KINDS.includes(value.kind)?value:null;
+}
+/** The shapes an operation replaces, as the page holds them now. */
+export function shapesIn(op:Op,find:(id:string)=>Block|undefined,basis:Map<string,ShapeData>=new Map()):Map<string,ShapeData> {
+  if(op.op==="batch")for(const inner of (op["ops"] as Op[]|undefined)??[])shapesIn(inner,find,basis);
+  else if(op.op==="shape_set"&&typeof op["block"]==="string"){
+    const shape=shapeOf(find(op["block"]));
+    if(shape&&!basis.has(op["block"]))basis.set(op["block"],shape);
+  }
+  return basis;
+}
+const plainObject=(v:unknown):v is Record<string,unknown>=>typeof v==="object"&&v!==null&&!Array.isArray(v);
+/** `mine` was made from `basis`; `latest` is what the document holds by now. What `mine` changed is kept, everything else is `latest`. */
+function rebased(basis:unknown,mine:unknown,latest:unknown):unknown {
+  if(JSON.stringify(mine)===JSON.stringify(basis))return latest;
+  if(!plainObject(basis)||!plainObject(mine)||!plainObject(latest))return mine;
+  const out:Record<string,unknown>={};
+  for(const key of new Set([...Object.keys(latest),...Object.keys(mine)])){
+    const value=rebased(basis[key],mine[key],latest[key]);
+    if(value!==undefined)out[key]=value;
+  }
+  return out;
+}
+/** A shape is replaced as a whole, so a change made while an earlier one was still on its way to the server would put the earlier one back.
+ *  Just before it is sent, the change is moved onto the shape as the document holds it then. */
+export function rebaseShapes(op:Op,basis:ReadonlyMap<string,ShapeData>,find:(id:string)=>Block|undefined):Op {
+  if(op.op==="batch"&&Array.isArray(op["ops"]))return {...op,ops:(op["ops"] as Op[]).map(inner=>rebaseShapes(inner,basis,find))};
+  if(op.op!=="shape_set"||typeof op["block"]!=="string")return op;
+  const from=basis.get(op["block"]),latest=shapeOf(find(op["block"]));
+  return from&&latest&&from!==latest?{...op,shape:rebased(from,op["shape"],latest)}:op;
 }
 export function defaultShape(kind:ShapeKind):ShapeData {
   return {version:1,kind,width_mm:60,height_mm:40,rotation_deg:0,opacity:1,

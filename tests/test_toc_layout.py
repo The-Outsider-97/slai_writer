@@ -84,47 +84,45 @@ class EngineProperties(unittest.TestCase):
                 self.assertLess(far, tl.PAD_PT + step + 1e-6, f"ends right before the number {label}")
         self.assertGreater(n, 1500)
 
-    def test_marks_lie_on_one_grid_whatever_the_text(self):
-        look = self.look(page_position="right", number_align="right", leader="dots")
-        starts = set()
-        for text_w in range(20, 380, 7):
-            plan, text, placed, mark, gap = self.place(look, 453.0, 0, 0, 20.0, 8.0, text_w)
-            if placed["leader"]:
-                starts.add(round((placed["leader"]["x0"] - 453.0 + tl.PAD_PT + mark) % placed["leader"]["pitch"], 6) % round(placed["leader"]["pitch"], 6))
-        self.assertEqual(len(starts), 1, "every entry's marks line up with those of the others")
-
-    def test_no_room_means_no_leader(self):
-        look = self.look(page_position="right", number_align="right", leader="dots")
-        plan = tl.plan_entry(look, 453.0, 0, 0, 20.0)
-        end = plan["text"][1]
-        placed = tl.place_entry(look, plan, 20.0, (0, end), (0, end), 3.1, 0.0)
-        self.assertIsNone(placed["leader"], "a heading that fills the line, beside the widest number, has nothing to lead from")
-
-    def test_hidden_and_inline_have_no_leader_and_inline_follows_the_text(self):
-        hidden = self.look(page_position="hidden")
-        plan = tl.plan_entry(hidden, 453.0, 5, 0, 20.0)
-        self.assertEqual(plan["text"], (5, 453.0))
-        self.assertEqual(tl.place_entry(hidden, plan, 8.0, (5, 50), (5, 50), 3.1, 0.0), {"number_x": None, "leader": None})
-        inline = self.look(page_position="inline", leader="dots")
-        self.assertEqual(inline["leader"], "none")
-        plan = tl.plan_entry(inline, 453.0, 0, 0, 20.0, 9.0, 7.7)
-        placed = tl.place_entry(inline, plan, 9.0, (0, 60), (0, 140), 3.1, 0.0, 7.7)
-        self.assertAlmostEqual(placed["number_x"], 147.7)
-        self.assertIsNone(placed["leader"])
-        self.assertLessEqual(plan["text"][1] + 9.0 + 7.7, 453.0 + 1e-9, "the number that follows a full line still fits")
-
-    def test_legacy_settings_and_bad_values(self):
-        self.assertEqual(tl.resolve_look({"page_align": "left"})["position"], "left")
-        self.assertEqual(tl.resolve_look({"page_align": "inline"})["position"], "inline")
-        self.assertEqual(tl.resolve_look({"page_position": "custom", "page_align": "left"})["position"], "custom", "the new setting wins")
-        self.assertEqual(tl.resolve_look({"page_position": "nonsense"})["position"], "right")
-        self.assertEqual(tl.resolve_look({}, show_page_numbers=False)["position"], "hidden")
-        self.assertEqual(tl.resolve_look({}, leader_dots=False)["leader"], "none")
-        self.assertEqual(tl.resolve_look({"leader": "custom", "leader_char": "\n"})["leader_char"], ".")
-        self.assertEqual(tl.resolve_look({"leader": "custom", "leader_char": "·"})["leader_char"], "·")
-        self.assertIsNone(tl.resolve_look({"leader_gap_pt": -3})["leader_gap_pt"])
-        self.assertEqual(tl.resolve_look({"page_position": "left"})["number_align"], "left")
-        self.assertEqual(tl.resolve_look({"page_position": "custom"})["number_align"], "right")
+    def test_engine_properties(self):
+        with self.subTest("marks lie on one grid whatever the text"):
+            look = self.look(page_position="right", number_align="right", leader="dots")
+            starts = set()
+            for text_w in range(20, 380, 7):
+                plan, text, placed, mark, gap = self.place(look, 453.0, 0, 0, 20.0, 8.0, text_w)
+                if placed["leader"]:
+                    starts.add(round((placed["leader"]["x0"] - 453.0 + tl.PAD_PT + mark) % placed["leader"]["pitch"], 6) % round(placed["leader"]["pitch"], 6))
+            self.assertEqual(len(starts), 1, "every entry's marks line up with those of the others")
+        with self.subTest("no room means no leader"):
+            look = self.look(page_position="right", number_align="right", leader="dots")
+            plan = tl.plan_entry(look, 453.0, 0, 0, 20.0)
+            end = plan["text"][1]
+            placed = tl.place_entry(look, plan, 20.0, (0, end), (0, end), 3.1, 0.0)
+            self.assertIsNone(placed["leader"], "a heading that fills the line, beside the widest number, has nothing to lead from")
+        with self.subTest("hidden and inline have no leader and inline follows the text"):
+            hidden = self.look(page_position="hidden")
+            plan = tl.plan_entry(hidden, 453.0, 5, 0, 20.0)
+            self.assertEqual(plan["text"], (5, 453.0))
+            self.assertEqual(tl.place_entry(hidden, plan, 8.0, (5, 50), (5, 50), 3.1, 0.0), {"number_x": None, "leader": None})
+            inline = self.look(page_position="inline", leader="dots")
+            self.assertEqual(inline["leader"], "none")
+            plan = tl.plan_entry(inline, 453.0, 0, 0, 20.0, 9.0, 7.7)
+            placed = tl.place_entry(inline, plan, 9.0, (0, 60), (0, 140), 3.1, 0.0, 7.7)
+            self.assertAlmostEqual(placed["number_x"], 147.7)
+            self.assertIsNone(placed["leader"])
+            self.assertLessEqual(plan["text"][1] + 9.0 + 7.7, 453.0 + 1e-9, "the number that follows a full line still fits")
+        with self.subTest("legacy settings and bad values"):
+            self.assertEqual(tl.resolve_look({"page_align": "left"})["position"], "left")
+            self.assertEqual(tl.resolve_look({"page_align": "inline"})["position"], "inline")
+            self.assertEqual(tl.resolve_look({"page_position": "custom", "page_align": "left"})["position"], "custom", "the new setting wins")
+            self.assertEqual(tl.resolve_look({"page_position": "nonsense"})["position"], "right")
+            self.assertEqual(tl.resolve_look({}, show_page_numbers=False)["position"], "hidden")
+            self.assertEqual(tl.resolve_look({}, leader_dots=False)["leader"], "none")
+            self.assertEqual(tl.resolve_look({"leader": "custom", "leader_char": "\n"})["leader_char"], ".")
+            self.assertEqual(tl.resolve_look({"leader": "custom", "leader_char": "·"})["leader_char"], "·")
+            self.assertIsNone(tl.resolve_look({"leader_gap_pt": -3})["leader_gap_pt"])
+            self.assertEqual(tl.resolve_look({"page_position": "left"})["number_align"], "left")
+            self.assertEqual(tl.resolve_look({"page_position": "custom"})["number_align"], "right")
 
 
 # ------------------------------------------------------------------------------------------------------------------------------- the PDF

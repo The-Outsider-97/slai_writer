@@ -114,24 +114,46 @@ class Behaviour(unittest.TestCase):
     SCHEMA = {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "age": {"type": "integer", "minimum": 0}},
               "additionalProperties": False}
 
-    def test_json_errors_are_located_at_the_offending_value(self):
-        src = '{\n  "name": 5,\n  "age": -1,\n  "x": true\n}'
-        result = validate(parse(src, "json").model, self.SCHEMA)
-        by_code = {d.code: d for d in result.diagnostics}
-        self.assertEqual(src[by_code["schema.type"].start:by_code["schema.type"].end], '"name"')
-        self.assertEqual(by_code["schema.type"].line, 2)
-        self.assertEqual(by_code["schema.minimum"].line, 3)
-        self.assertEqual(by_code["schema.type"].path, "/name")
-        self.assertEqual({d.kind for d in result.diagnostics}, {"schema"})
-        self.assertFalse(result.valid)
-
-    def test_yaml_documents_and_aliases(self):
-        text = "name: A\nage: &a 3\nother: *a\n"
-        self.assertTrue(validate(parse(text, "yaml").model, {"type": "object", "properties": {"other": {"type": "integer"}}}).valid)
-        bad = validate(parse("name: A\nage: -1\n", "yaml").model, self.SCHEMA)
-        self.assertEqual([(d.code, d.line) for d in bad.diagnostics], [("schema.minimum", 2)])
-        multi = validate(parse("name: A\n---\nname: 5\n", "yaml").model, self.SCHEMA)
-        self.assertEqual([(d.code, d.line) for d in multi.diagnostics], [("schema.type", 3)])
+    def test_behaviour(self):
+        with self.subTest("json errors are located at the offending value"):
+            src = '{\n  "name": 5,\n  "age": -1,\n  "x": true\n}'
+            result = validate(parse(src, "json").model, self.SCHEMA)
+            by_code = {d.code: d for d in result.diagnostics}
+            self.assertEqual(src[by_code["schema.type"].start:by_code["schema.type"].end], '"name"')
+            self.assertEqual(by_code["schema.type"].line, 2)
+            self.assertEqual(by_code["schema.minimum"].line, 3)
+            self.assertEqual(by_code["schema.type"].path, "/name")
+            self.assertEqual({d.kind for d in result.diagnostics}, {"schema"})
+            self.assertFalse(result.valid)
+        with self.subTest("yaml documents and aliases"):
+            text = "name: A\nage: &a 3\nother: *a\n"
+            self.assertTrue(validate(parse(text, "yaml").model, {"type": "object", "properties": {"other": {"type": "integer"}}}).valid)
+            bad = validate(parse("name: A\nage: -1\n", "yaml").model, self.SCHEMA)
+            self.assertEqual([(d.code, d.line) for d in bad.diagnostics], [("schema.minimum", 2)])
+            multi = validate(parse("name: A\n---\nname: 5\n", "yaml").model, self.SCHEMA)
+            self.assertEqual([(d.code, d.line) for d in multi.diagnostics], [("schema.type", 3)])
+        with self.subTest("invalid schema and non json schema text"):
+            model = parse("{}", "json").model
+            self.assertEqual(validate(model, {"type": "nonsense"}).diagnostics[0].code, "schema.invalid")
+            self.assertEqual(validate(model, "{not json").diagnostics[0].code, "schema.not_json")
+            self.assertEqual(validate(model, 5).diagnostics[0].code, "schema.invalid")
+        with self.subTest("dangerous patterns are screened"):
+            for pattern in ("(a+)+$", "(x+x+)+y", "(.*)*", "(a|ab)*c" if False else "(.+)+z"):
+                self.assertIsNotNone(_unsafe_regex(pattern), pattern)
+            for pattern in ("^[a-z]+$", "^(\\d{3})-(\\d{4})$", "(ab)*c", "^\\w+@\\w+\\.com$"):
+                self.assertIsNone(_unsafe_regex(pattern), pattern)
+            result = validate(parse('{"s": "aaaaaaaaaaaaaaaaaaaaaaaaaaaa!"}', "json").model, {"properties": {"s": {"pattern": "^(a+)+$"}}})
+            self.assertFalse(result.checked)
+            self.assertEqual(result.diagnostics[0].code, "schema.unsafe_pattern")
+        with self.subTest("limits bound the number of diagnostics"):
+            from applications.slai_writer.structured.model import Limits
+            model = parse("[" + ",".join(["1"] * 500) + "]", "json").model
+            result = validate(model, {"items": {"type": "string"}}, limits=Limits(max_diagnostics=25))
+            self.assertEqual(len(result.diagnostics), 25)
+        with self.subTest("dates and non json scalars become plain data"):
+            model = parse("when: 2024-05-01\nraw: !!binary aGk=\nkeys:\n  1: a\n", "yaml").model
+            schema = {"type": "object", "properties": {"when": {"type": "string"}, "raw": {"type": "string"}, "keys": {"type": "object"}}}
+            self.assertTrue(validate(model, schema).valid)
 
     def test_markdown_front_matter_and_code_blocks(self):
         src = '---\nname: 5\n---\n# T\n\n```json\n{"name": "ok"}\n```\n'
@@ -157,37 +179,11 @@ class Behaviour(unittest.TestCase):
                          schemas={"https://example.com/p.json": {"type": "object", "required": ["b"]}})
         self.assertEqual(local.diagnostics[0].code, "schema.required")
 
-    def test_invalid_schema_and_non_json_schema_text(self):
-        model = parse("{}", "json").model
-        self.assertEqual(validate(model, {"type": "nonsense"}).diagnostics[0].code, "schema.invalid")
-        self.assertEqual(validate(model, "{not json").diagnostics[0].code, "schema.not_json")
-        self.assertEqual(validate(model, 5).diagnostics[0].code, "schema.invalid")
-
-    def test_dangerous_patterns_are_screened(self):
-        for pattern in ("(a+)+$", "(x+x+)+y", "(.*)*", "(a|ab)*c" if False else "(.+)+z"):
-            self.assertIsNotNone(_unsafe_regex(pattern), pattern)
-        for pattern in ("^[a-z]+$", "^(\\d{3})-(\\d{4})$", "(ab)*c", "^\\w+@\\w+\\.com$"):
-            self.assertIsNone(_unsafe_regex(pattern), pattern)
-        result = validate(parse('{"s": "aaaaaaaaaaaaaaaaaaaaaaaaaaaa!"}', "json").model, {"properties": {"s": {"pattern": "^(a+)+$"}}})
-        self.assertFalse(result.checked)
-        self.assertEqual(result.diagnostics[0].code, "schema.unsafe_pattern")
-
-    def test_limits_bound_the_number_of_diagnostics(self):
-        from applications.slai_writer.structured.model import Limits
-        model = parse("[" + ",".join(["1"] * 500) + "]", "json").model
-        result = validate(model, {"items": {"type": "string"}}, limits=Limits(max_diagnostics=25))
-        self.assertEqual(len(result.diagnostics), 25)
-
     def test_yaml_with_recursive_aliases_is_not_materialised(self):
         model = parse("a: &x [*x]\n", "yaml").model
         result = validate(model, {"type": "object"})
         self.assertFalse(result.checked)
         self.assertEqual(result.diagnostics[0].code, "schema.skipped")
-
-    def test_dates_and_non_json_scalars_become_plain_data(self):
-        model = parse("when: 2024-05-01\nraw: !!binary aGk=\nkeys:\n  1: a\n", "yaml").model
-        schema = {"type": "object", "properties": {"when": {"type": "string"}, "raw": {"type": "string"}, "keys": {"type": "object"}}}
-        self.assertTrue(validate(model, schema).valid)
 
 
 class Inference(unittest.TestCase):

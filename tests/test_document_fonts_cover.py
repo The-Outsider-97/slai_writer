@@ -11,50 +11,48 @@ from src.utils.doc.fonts import FONT_ROOT, bundled_catalogue, discover_fonts, re
 
 
 class BundledFontTests(unittest.TestCase):
-    def test_bundled_font_requires_a_discoverable_licence(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            family = root / "SampleFamily"
-            nested = family / "static" / "ttf"
-            nested.mkdir(parents=True)
-            example = next(FONT_ROOT.rglob("*.ttf"))
-            shutil.copyfile(example, nested / "Sample.ttf")
-            self.assertFalse(discover_fonts(root), "Unlicensed font files must not be exposed as bundled faces")
-            (family / "LICENSE.txt").write_text("Sample license", encoding="utf-8")
-            discover_fonts.cache_clear()
-            found = discover_fonts(root)
-            self.assertEqual(len(found), 1)
-            self.assertEqual(found[0].license_file, "SampleFamily/LICENSE.txt")
-
-    def test_font_catalogue_has_real_faces_and_no_filesystem_paths(self):
-        self.assertTrue(FONT_ROOT.is_dir())
-        catalog = bundled_catalogue()
-        self.assertGreaterEqual(len(catalog["families"]), 6)
-        self.assertIn("EB Garamond", catalog["families"])
-        for face in catalog["faces"]:
-            self.assertNotIn("path", face)
-            actual = resolve_bundled_font(face["id"])
-            self.assertIsNotNone(actual)
-            self.assertTrue(actual.path.is_file())
-            self.assertIsNotNone(face["license"])
-
-    def test_invalid_font_and_untrusted_face_ids_are_not_resolved(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            (root / "Broken.ttf").write_bytes(b"not a font")
-            self.assertEqual(discover_fonts(root), ())
-            self.assertEqual(bundled_catalogue(root)["faces"], [])
-        self.assertIsNone(resolve_bundled_font("../../etc/passwd"))
-
-    def test_served_font_bytes_are_from_the_indexed_face(self):
-        data = document_fonts(None, None)
-        font = data["faces"][0]
-        request = type("Request", (), {"params": {"face_id": font["id"]}})()
-        reply = document_font_file(None, request)
-        self.assertTrue(reply.content_type.startswith("font/"))
-        self.assertEqual(reply.body[:4], resolve_bundled_font(font["id"]).path.read_bytes()[:4])
-        with self.assertRaises(Exception):
-            document_font_file(None, type("Request", (), {"params": {"face_id": "../../../etc/passwd"}})())
+    def test_bundled_font(self):
+        with self.subTest("bundled font requires a discoverable licence"):
+            with tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                family = root / "SampleFamily"
+                nested = family / "static" / "ttf"
+                nested.mkdir(parents=True)
+                example = next(FONT_ROOT.rglob("*.ttf"))
+                shutil.copyfile(example, nested / "Sample.ttf")
+                self.assertFalse(discover_fonts(root), "Unlicensed font files must not be exposed as bundled faces")
+                (family / "LICENSE.txt").write_text("Sample license", encoding="utf-8")
+                discover_fonts.cache_clear()
+                found = discover_fonts(root)
+                self.assertEqual(len(found), 1)
+                self.assertEqual(found[0].license_file, "SampleFamily/LICENSE.txt")
+        with self.subTest("font catalogue has real faces and no filesystem paths"):
+            self.assertTrue(FONT_ROOT.is_dir())
+            catalog = bundled_catalogue()
+            self.assertGreaterEqual(len(catalog["families"]), 6)
+            self.assertIn("EB Garamond", catalog["families"])
+            for face in catalog["faces"]:
+                self.assertNotIn("path", face)
+                actual = resolve_bundled_font(face["id"])
+                self.assertIsNotNone(actual)
+                self.assertTrue(actual.path.is_file())
+                self.assertIsNotNone(face["license"])
+        with self.subTest("invalid font and untrusted face ids are not resolved"):
+            with tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / "Broken.ttf").write_bytes(b"not a font")
+                self.assertEqual(discover_fonts(root), ())
+                self.assertEqual(bundled_catalogue(root)["faces"], [])
+            self.assertIsNone(resolve_bundled_font("../../etc/passwd"))
+        with self.subTest("served font bytes are from the indexed face"):
+            data = document_fonts(None, None)
+            font = data["faces"][0]
+            request = type("Request", (), {"params": {"face_id": font["id"]}})()
+            reply = document_font_file(None, request)
+            self.assertTrue(reply.content_type.startswith("font/"))
+            self.assertEqual(reply.body[:4], resolve_bundled_font(font["id"]).path.read_bytes()[:4])
+            with self.assertRaises(Exception):
+                document_font_file(None, type("Request", (), {"params": {"face_id": "../../../etc/passwd"}})())
 
 
 class CoverAndSpacingTests(Workbench):

@@ -47,39 +47,34 @@ def py(source: str):
 
 
 class Preservation(unittest.TestCase):
-    def test_unmodified_source_is_byte_identical(self):
-        self.assertEqual(load(DOC).source, DOC)
-
-    def test_only_the_edited_line_changes(self):
-        r = apply_edit(load(DOC), {"op": "replace", "path": "/replicas", "value": {"type": "number", "value": "5"}})
-        self.assertEqual(r.source, DOC.replace("replicas: 3", "replicas: 5"))
-
-    def test_quoting_style_is_kept_for_strings(self):
-        r = apply_edit(load(DOC), {"op": "replace", "path": "/owner/email", "value": {"type": "string", "value": "b@example.com"}})
-        self.assertIn('email: "b@example.com"', r.source)
-
-    def test_trailing_comment_and_comment_lines_survive_neighbour_edits(self):
-        r = apply_edit(load(DOC), {"op": "insert", "parent_path": "/tags", "index": 2, "value": {"type": "string", "value": "gamma"}})
-        self.assertIn("  # second tag\n  - beta\n  - gamma\n", r.source)
-        self.assertIn("name: web  # the service", r.source)
-
-    def test_literal_block_scalar_edit(self):
-        r = apply_edit(load(DOC), {"op": "replace", "path": "/notes", "value": {"json": "a\nb\n"}})
-        self.assertEqual(py(r.source)["notes"], "a\nb\n")
-        self.assertIn("base: &base", r.source)
-        r2 = apply_edit(load(DOC), {"op": "replace", "path": "/notes", "value": {"json": "short"}})
-        self.assertEqual(py(r2.source)["notes"], "short")
-        self.assertIn("base: &base", r2.source)
-
-    def test_crlf_is_kept(self):
-        src = "a: 1\r\nb:\r\n  - x\r\n"
-        r = apply_edit(load(src), {"op": "insert", "parent_path": "/b", "value": {"type": "string", "value": "y"}})
-        self.assertEqual(r.source.count("\n"), r.source.count("\r\n"))
-        self.assertEqual(py(r.source), {"a": 1, "b": ["x", "y"]})
-
-    def test_no_trailing_newline(self):
-        r = apply_edit(load("a: 1\nb: 2"), {"op": "insert", "parent_path": "", "key": "c", "value": {"type": "number", "value": "3"}})
-        self.assertEqual(py(r.source), {"a": 1, "b": 2, "c": 3})
+    def test_preservation(self):
+        with self.subTest("unmodified source is byte identical"):
+            self.assertEqual(load(DOC).source, DOC)
+        with self.subTest("only the edited line changes"):
+            r = apply_edit(load(DOC), {"op": "replace", "path": "/replicas", "value": {"type": "number", "value": "5"}})
+            self.assertEqual(r.source, DOC.replace("replicas: 3", "replicas: 5"))
+        with self.subTest("quoting style is kept for strings"):
+            r = apply_edit(load(DOC), {"op": "replace", "path": "/owner/email", "value": {"type": "string", "value": "b@example.com"}})
+            self.assertIn('email: "b@example.com"', r.source)
+        with self.subTest("trailing comment and comment lines survive neighbour edits"):
+            r = apply_edit(load(DOC), {"op": "insert", "parent_path": "/tags", "index": 2, "value": {"type": "string", "value": "gamma"}})
+            self.assertIn("  # second tag\n  - beta\n  - gamma\n", r.source)
+            self.assertIn("name: web  # the service", r.source)
+        with self.subTest("literal block scalar edit"):
+            r = apply_edit(load(DOC), {"op": "replace", "path": "/notes", "value": {"json": "a\nb\n"}})
+            self.assertEqual(py(r.source)["notes"], "a\nb\n")
+            self.assertIn("base: &base", r.source)
+            r2 = apply_edit(load(DOC), {"op": "replace", "path": "/notes", "value": {"json": "short"}})
+            self.assertEqual(py(r2.source)["notes"], "short")
+            self.assertIn("base: &base", r2.source)
+        with self.subTest("crlf is kept"):
+            src = "a: 1\r\nb:\r\n  - x\r\n"
+            r = apply_edit(load(src), {"op": "insert", "parent_path": "/b", "value": {"type": "string", "value": "y"}})
+            self.assertEqual(r.source.count("\n"), r.source.count("\r\n"))
+            self.assertEqual(py(r.source), {"a": 1, "b": ["x", "y"]})
+        with self.subTest("no trailing newline"):
+            r = apply_edit(load("a: 1\nb: 2"), {"op": "insert", "parent_path": "", "key": "c", "value": {"type": "number", "value": "3"}})
+            self.assertEqual(py(r.source), {"a": 1, "b": 2, "c": 3})
 
 
 class Operations(unittest.TestCase):
@@ -90,70 +85,67 @@ class Operations(unittest.TestCase):
         self.assertEqual(py(r.source), expected, r.source)
         return r
 
-    def test_each_operation(self):
-        self.check({"op": "remove", "path": "/owner/email"}, lambda d: d["owner"].pop("email"))
-        self.check({"op": "remove", "path": "/limits/cpu"}, lambda d: d["limits"].pop("cpu"))
-        self.check({"op": "rename", "path": "/replicas", "key": "count"},
-                   lambda d: d.update({k if k != "replicas" else "count": v for k, v in list(d.items())}) or d.pop("replicas"))
-        self.check({"op": "insert", "parent_path": "/owner", "index": 0, "key": "id", "value": {"type": "number", "value": "9"}},
-                   lambda d: d["owner"].update({"id": 9}))
-        self.check({"op": "replace", "path": "/tags", "value": {"json": ["x"]}}, lambda d: d.update(tags=["x"]))
-        self.check({"op": "change_type", "path": "/replicas", "type": "string", "value": "three"}, lambda d: d.update(replicas="three"))
-        self.check({"op": "insert", "parent_path": "/limits", "key": "disk", "value": {"json": {"a": [1]}}}, lambda d: d["limits"].update(disk={"a": [1]}))
-        self.check({"op": "remove", "path": "/empty"}, lambda d: d.pop("empty"))
+    def test_operations(self):
+        with self.subTest("each operation"):
+            self.check({"op": "remove", "path": "/owner/email"}, lambda d: d["owner"].pop("email"))
+            self.check({"op": "remove", "path": "/limits/cpu"}, lambda d: d["limits"].pop("cpu"))
+            self.check({"op": "rename", "path": "/replicas", "key": "count"},
+                       lambda d: d.update({k if k != "replicas" else "count": v for k, v in list(d.items())}) or d.pop("replicas"))
+            self.check({"op": "insert", "parent_path": "/owner", "index": 0, "key": "id", "value": {"type": "number", "value": "9"}},
+                       lambda d: d["owner"].update({"id": 9}))
+            self.check({"op": "replace", "path": "/tags", "value": {"json": ["x"]}}, lambda d: d.update(tags=["x"]))
+            self.check({"op": "change_type", "path": "/replicas", "type": "string", "value": "three"}, lambda d: d.update(replicas="three"))
+            self.check({"op": "insert", "parent_path": "/limits", "key": "disk", "value": {"json": {"a": [1]}}}, lambda d: d["limits"].update(disk={"a": [1]}))
+            self.check({"op": "remove", "path": "/empty"}, lambda d: d.pop("empty"))
+        with self.subTest("removing the last entry leaves an empty collection"):
+            r = apply_edit(load("a:\n  b: 1\nc: 2\n"), {"op": "remove", "path": "/a/b"})
+            self.assertEqual(py(r.source), {"a": {}, "c": 2})
+            r = apply_edit(load("- x\n"), {"op": "remove", "path": "/0"})
+            self.assertEqual(py(r.source), [])
+        with self.subTest("move inside a list"):
+            m = load("l:\n  - a\n  - b\n  - c\n")
+            r = apply_edit(m, {"op": "move", "node": m.resolve("/l/0").id, "parent_path": "/l", "index": 3})
+            self.assertEqual(py(r.source)["l"], ["b", "c", "a"])
+        with self.subTest("alias operations"):
+            m = load(DOC)
+            anchored = m.resolve("/base")
+            r = apply_edit(m, {"op": "rename_anchor", "node": anchored.id, "name": "defaults"})
+            self.assertIn("base: &defaults", r.source)
+            self.assertIn("copy: *defaults", r.source)
+            self.assertEqual(py(r.source), py(DOC))
+            two = load("a: &x 1\nb: &y 2\nc: *x\n")
+            r = apply_edit(two, {"op": "retarget_alias", "node": two.resolve("/c").id, "anchor": "y"})
+            self.assertEqual(py(r.source)["c"], 2)
+            with self.assertRaises(EditError):
+                apply_edit(two, {"op": "retarget_alias", "node": two.resolve("/c").id, "anchor": "nope"})
+        with self.subTest("removing an anchor target is refused"):
+            with self.assertRaises(EditError):
+                apply_edit(load("a: &x 1\nb: *x\n"), {"op": "remove", "path": "/a"})
 
-    def test_removing_the_last_entry_leaves_an_empty_collection(self):
-        r = apply_edit(load("a:\n  b: 1\nc: 2\n"), {"op": "remove", "path": "/a/b"})
-        self.assertEqual(py(r.source), {"a": {}, "c": 2})
-        r = apply_edit(load("- x\n"), {"op": "remove", "path": "/0"})
-        self.assertEqual(py(r.source), [])
-
-    def test_list_of_mappings_keeps_the_dash_layout(self):
-        src = "items:\n  - id: 1\n    name: a\n  - id: 2\n    name: b\n"
-        m = load(src)
-        r = apply_edit(m, {"op": "remove", "path": "/items/0/id"})
-        self.assertEqual(py(r.source)["items"][0], {"name": "a"})
-        r = apply_edit(m, {"op": "insert", "parent_path": "/items/0", "index": 0, "key": "z", "value": {"type": "number", "value": "0"}})
-        self.assertEqual(py(r.source)["items"][0], {"z": 0, "id": 1, "name": "a"})
-        r = apply_edit(m, {"op": "insert", "parent_path": "/items", "index": 1, "value": {"json": {"id": 9, "tags": ["t"]}}})
-        self.assertEqual([d["id"] for d in py(r.source)["items"]], [1, 9, 2])
-        r = apply_edit(m, {"op": "remove", "path": "/items/1"})
-        self.assertEqual(py(r.source), {"items": [{"id": 1, "name": "a"}]})
-
-    def test_duplicate_and_move(self):
-        r = apply_edit(load(DOC), {"op": "duplicate", "path": "/owner"})
-        d = py(r.source)
-        self.assertEqual(d["owner_copy"], d["owner"])
-        m = load(DOC)
-        node = m.resolve("/owner")
-        r = apply_edit(m, {"op": "move", "node": node.id, "parent_path": "/base", "key": "who"})
-        self.assertEqual(py(r.source)["base"]["who"], {"name": "Ada", "email": "ada@example.com"})
-        self.assertEqual(r.model.pointer_of(node.id), "/base/who")
-        with self.assertRaises(EditError) as cm:                                    # a block mapping cannot be written inside `{…}`
-            apply_edit(m, {"op": "move", "node": node.id, "parent_path": "/limits", "key": "who"})
-        self.assertEqual(cm.exception.code, "layout")
-
-    def test_move_inside_a_list(self):
-        m = load("l:\n  - a\n  - b\n  - c\n")
-        r = apply_edit(m, {"op": "move", "node": m.resolve("/l/0").id, "parent_path": "/l", "index": 3})
-        self.assertEqual(py(r.source)["l"], ["b", "c", "a"])
-
-    def test_alias_operations(self):
-        m = load(DOC)
-        anchored = m.resolve("/base")
-        r = apply_edit(m, {"op": "rename_anchor", "node": anchored.id, "name": "defaults"})
-        self.assertIn("base: &defaults", r.source)
-        self.assertIn("copy: *defaults", r.source)
-        self.assertEqual(py(r.source), py(DOC))
-        two = load("a: &x 1\nb: &y 2\nc: *x\n")
-        r = apply_edit(two, {"op": "retarget_alias", "node": two.resolve("/c").id, "anchor": "y"})
-        self.assertEqual(py(r.source)["c"], 2)
-        with self.assertRaises(EditError):
-            apply_edit(two, {"op": "retarget_alias", "node": two.resolve("/c").id, "anchor": "nope"})
-
-    def test_removing_an_anchor_target_is_refused(self):
-        with self.assertRaises(EditError):
-            apply_edit(load("a: &x 1\nb: *x\n"), {"op": "remove", "path": "/a"})
+    def test_operations_2(self):
+        with self.subTest("list of mappings keeps the dash layout"):
+            src = "items:\n  - id: 1\n    name: a\n  - id: 2\n    name: b\n"
+            m = load(src)
+            r = apply_edit(m, {"op": "remove", "path": "/items/0/id"})
+            self.assertEqual(py(r.source)["items"][0], {"name": "a"})
+            r = apply_edit(m, {"op": "insert", "parent_path": "/items/0", "index": 0, "key": "z", "value": {"type": "number", "value": "0"}})
+            self.assertEqual(py(r.source)["items"][0], {"z": 0, "id": 1, "name": "a"})
+            r = apply_edit(m, {"op": "insert", "parent_path": "/items", "index": 1, "value": {"json": {"id": 9, "tags": ["t"]}}})
+            self.assertEqual([d["id"] for d in py(r.source)["items"]], [1, 9, 2])
+            r = apply_edit(m, {"op": "remove", "path": "/items/1"})
+            self.assertEqual(py(r.source), {"items": [{"id": 1, "name": "a"}]})
+        with self.subTest("duplicate and move"):
+            r = apply_edit(load(DOC), {"op": "duplicate", "path": "/owner"})
+            d = py(r.source)
+            self.assertEqual(d["owner_copy"], d["owner"])
+            m = load(DOC)
+            node = m.resolve("/owner")
+            r = apply_edit(m, {"op": "move", "node": node.id, "parent_path": "/base", "key": "who"})
+            self.assertEqual(py(r.source)["base"]["who"], {"name": "Ada", "email": "ada@example.com"})
+            self.assertEqual(r.model.pointer_of(node.id), "/base/who")
+            with self.assertRaises(EditError) as cm:                                    # a block mapping cannot be written inside `{…}`
+                apply_edit(m, {"op": "move", "node": node.id, "parent_path": "/limits", "key": "who"})
+            self.assertEqual(cm.exception.code, "layout")
 
 
 class Refusals(unittest.TestCase):

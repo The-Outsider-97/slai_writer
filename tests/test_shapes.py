@@ -23,24 +23,24 @@ def sample(kind="rectangle"):
 
 
 class ShapeValidation(unittest.TestCase):
-    def test_all_ten_registry_kinds(self):
-        for kind in ("rectangle", "ellipse", "line", "triangle", "diamond",
-                     "pentagon", "hexagon", "star", "arrow", "plus"):
-            with self.subTest(kind=kind):
-                self.assertEqual(validate_shape(sample(kind))["kind"], kind)
-
-    def test_independent_transparencies_and_multiple_shadows(self):
-        v = sample("ellipse")
-        v["fill"] = {"enabled": True, "color": "#0088ff", "opacity": 0}
-        v["outline"]["opacity"] = 1
-        v["opacity"] = 0.5
-        v["shadows"] = [
-            {"enabled": True, "color": "#444444", "opacity": .75, "offset_x_mm": 3,
-             "offset_y_mm": 3, "blur_mm": 0, "spread_mm": 0},
-            {"enabled": True, "color": "#bbbbbb", "opacity": .5, "offset_x_mm": 5,
-             "offset_y_mm": 5, "blur_mm": 0, "spread_mm": 0},
-        ]
-        self.assertEqual(validate_shape(v)["shadows"], v["shadows"])
+    def test_shape_validation(self):
+        with self.subTest("all ten registry kinds"):
+            for kind in ("rectangle", "ellipse", "line", "triangle", "diamond",
+                         "pentagon", "hexagon", "star", "arrow", "plus"):
+                with self.subTest(kind=kind):
+                    self.assertEqual(validate_shape(sample(kind))["kind"], kind)
+        with self.subTest("independent transparencies and multiple shadows"):
+            v = sample("ellipse")
+            v["fill"] = {"enabled": True, "color": "#0088ff", "opacity": 0}
+            v["outline"]["opacity"] = 1
+            v["opacity"] = 0.5
+            v["shadows"] = [
+                {"enabled": True, "color": "#444444", "opacity": .75, "offset_x_mm": 3,
+                 "offset_y_mm": 3, "blur_mm": 0, "spread_mm": 0},
+                {"enabled": True, "color": "#bbbbbb", "opacity": .5, "offset_x_mm": 5,
+                 "offset_y_mm": 5, "blur_mm": 0, "spread_mm": 0},
+            ]
+            self.assertEqual(validate_shape(v)["shadows"], v["shadows"])
 
     def test_reject_invalid_and_nonfinite_without_mutation(self):
         v = sample()

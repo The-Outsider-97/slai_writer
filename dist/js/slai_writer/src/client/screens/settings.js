@@ -1,6 +1,6 @@
 import { api, errorText, rawPost } from "../net.js";
 import { buildShell } from "../shell.js";
-import { appearanceControls, clear, confirmDialog, glyph, h, labelled, toast } from "../kit.js";
+import { appearanceControls, clear, confirmDialog, glyph, h, labelled, plural, toast } from "../kit.js";
 import { button, checkbox, notice, pickFile, run, section, selectField, statusBadge, fill } from "../widgets.js";
 const BUILTIN_LABEL = { auto: "Automatic", default: "Arrow", pointer: "Hand", crosshair: "Crosshair", grab: "Open hand", move: "Move", text: "Text bar", cell: "Cell", copy: "Copy", alias: "Link" };
 export async function settingsScreen(app) {
@@ -88,7 +88,13 @@ export async function settingsScreen(app) {
     const acPaste = checkbox("Also apply to pasted text", p.autocorrect_paste, (v) => { void save({ autocorrect_paste: v }); });
     const autocorrect = section("AutoCorrect and AutoFormat", notice("These corrections happen while you type. Each one is its own step in Undo: press Undo right after a correction to take it back, and it will not be made again at that place. Code blocks, inline code, addresses and file paths are never changed.", "info"), h("div", { role: "group", attrs: { "aria-label": "AutoCorrect and AutoFormat options" } }, acCapital.root, acDash.root, acRule.root, acRegions.root, acPaste.root));
     /* security links and components */
-    const links = section("Account and signatures", h("div", { class: "actions" }, button(app.signedIn ? "Account security" : "Log in", () => { app.go({ name: app.signedIn ? "profile" : "startup" }); }, "", "shield"), button("Signature graphics", () => { app.go({ name: "signatures" }); }, "", "signature")));
+    const unsealed = h("div", { attrs: { "aria-live": "polite" } });
+    void api.get("/versions/unsealed").then(({ documents }) => {
+        if (!documents.length)
+            return;
+        unsealed.append(notice("These protected documents have earlier versions on this computer that open without the password. Open each one, then choose Version history and Protect these versions.", "warn"), h("ul", { class: "formats" }, documents.map((d) => h("li", {}, h("strong", { text: d.title ?? "A document that is no longer in Recent documents" }), ` ${d.plain} of ${plural(d.versions, "version")}${d.path ? ` · ${d.path}` : ""}`))));
+    }).catch((error) => { unsealed.appendChild(notice(`Writer could not check the version history: ${errorText(error)}`, "warn")); });
+    const links = section("Account and signatures", h("div", { class: "actions" }, button(app.signedIn ? "Account security" : "Log in", () => { app.go({ name: app.signedIn ? "profile" : "startup" }); }, "", "shield"), button("Signature graphics", () => { app.go({ name: "signatures" }); }, "", "signature")), unsealed);
     const comp = (name, ok, text) => h("li", {}, statusBadge(ok === null ? "Not set up" : ok ? "Available" : "Unavailable", ok ? "ok" : "warn"), h("strong", { text: ` ${name}: ` }), text);
     const components = section("Components on this computer", h("ul", { class: "formats" }, comp("Documaster (PDF, Word, import)", caps.documaster.available, caps.documaster.available ? `ready${caps.documaster.version ? ` (${caps.documaster.version})` : ""}` : caps.documaster.reason ?? "not found"), comp("Spell checker", caps.ai.spell.available, caps.ai.spell.note), comp("Grammar and AI", caps.ai.grammar.available, caps.ai.grammar.note), comp("E-mail (sign-up and password reset)", caps.email.configured, caps.email.configured ? "configured" : caps.email.reason ?? "not configured"), comp("QR codes for authenticators", caps.qr.available, caps.qr.available ? "ready" : caps.qr.reason ?? "unavailable"), app.tiers ? comp("Billing", caps.billing.configured, caps.billing.configured ? "connected" : caps.billing.reason ?? "no payment provider is connected") : null, comp("Shared workspace", caps.workspace.available, caps.workspace.available ? "connected" : caps.workspace.reason), comp("Native file dialogs", caps.nativePicker, caps.nativePicker ? "available" : "not available; Writer uses its own chooser")));
     shell.main.append(h("h2", { class: "page-title", text: "Settings" }), appearance, docs, section("Pointers", pointerHost), proof, autocorrect, links, components);

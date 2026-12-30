@@ -23,17 +23,24 @@ class ReleasePins(unittest.TestCase):
         packages = {**record.constraints(CI / "constraints-release.txt"), "pip": "99"}
         return {"python": PINS["python"][system], "libreoffice": f"LibreOffice {PINS['libreoffice'][system]}.2 0123abcd", "packages": packages, **changes}
 
-    def test_the_committed_pins_are_exact_and_reach_every_job(self):
-        [target] = resolve.targets("release", PINS)
-        self.assertEqual({k: target[k] for k in ("slai", "documaster", "playwright", "axe", "python", "node", "windows")},
-                         {k: PINS[k] for k in ("slai", "documaster", "playwright", "axe", "python", "node", "windows")})
-        self.assertEqual(PINS["windows"]["libreoffice-fresh"], PINS["libreoffice"]["Windows"])
-
-    def test_a_branch_a_range_or_a_missing_version_is_refused(self):
-        for change in ({"slai": "SLAI-v.2.5"}, {"documaster": "d9073a7"}, {"node": "22"}, {"playwright": "latest"}, {"python": {"Linux": "3.12.16"}},
-                       {"windows": {"libreoffice-fresh": "26.8.3"}}, {"libreoffice": {"Linux": "24.2", "Windows": "26.8.3"}}):
-            with self.subTest(change), self.assertRaises(ValueError):
-                resolve.targets("release", {**PINS, **change})
+    def test_release_pins(self):
+        with self.subTest("the committed pins are exact and reach every job"):
+            [target] = resolve.targets("release", PINS)
+            self.assertEqual({k: target[k] for k in ("slai", "documaster", "playwright", "axe", "python", "node", "windows")},
+                             {k: PINS[k] for k in ("slai", "documaster", "playwright", "axe", "python", "node", "windows")})
+            self.assertEqual(PINS["windows"]["libreoffice-fresh"], PINS["libreoffice"]["Windows"])
+        with self.subTest("a branch a range or a missing version is refused"):
+            for change in ({"slai": "SLAI-v.2.5"}, {"documaster": "d9073a7"}, {"node": "22"}, {"playwright": "latest"}, {"python": {"Linux": "3.12.16"}},
+                           {"windows": {"libreoffice-fresh": "26.8.3"}}, {"libreoffice": {"Linux": "24.2", "Windows": "26.8.3"}}):
+                with self.subTest(change), self.assertRaises(ValueError):
+                    resolve.targets("release", {**PINS, **change})
+        with self.subTest("another python than the chosen one is noticed"):
+            self.assertTrue(record.runs_on("3.12.10", "3.12.10") and record.runs_on("3.12.10", "3.12"))
+            self.assertFalse(record.runs_on("3.13.18", "3.12") or record.runs_on("3.12.1", "3.12.10") or record.runs_on("3.1.2", "3.12"))
+        with self.subTest("package names are compared as pip compares them"):
+            packages = {"PyYAML": "1", "ruamel.yaml": "2", "pdfminer_six": "3"}
+            manifest = self.manifest("Linux", packages=packages)
+            self.assertEqual(record.differences(manifest, PINS, {"pyyaml": "1", "ruamel-yaml": "2", "pdfminer-six": "3"}, "Linux"), [])
 
     def test_only_the_pinned_environment_passes(self):
         pinned = record.constraints(CI / "constraints-release.txt")
@@ -44,11 +51,6 @@ class ReleasePins(unittest.TestCase):
                            {"packages": {**packages, "unlisted": "1.0"}}):
                 with self.subTest(system=system, change=list(change)):
                     self.assertEqual(len(record.differences(self.manifest(system, **change), PINS, pinned, system)), 1)
-
-    def test_package_names_are_compared_as_pip_compares_them(self):
-        packages = {"PyYAML": "1", "ruamel.yaml": "2", "pdfminer_six": "3"}
-        manifest = self.manifest("Linux", packages=packages)
-        self.assertEqual(record.differences(manifest, PINS, {"pyyaml": "1", "ruamel-yaml": "2", "pdfminer-six": "3"}, "Linux"), [])
 
 
 if __name__ == "__main__":

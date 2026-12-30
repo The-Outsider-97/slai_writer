@@ -24,7 +24,7 @@ export type TextBoxAction =
   | { kind: "paragraph"; attrs: { [K in keyof Attrs]?: Attrs[K] | null } };
 
 interface Session {
-  ed: Editor; id: string; host: HTMLElement; body: HTMLElement; original: string; lastSel: { start: Pos; end: Pos };
+  ed: Editor; id: string; host: HTMLElement; body: HTMLElement; lastSel: { start: Pos; end: Pos };
   done: boolean; teardown: () => void;
 }
 let active: Session | null = null;
@@ -115,7 +115,7 @@ export function openTextBoxEditor(ed: Editor, id: string, options: { x?: number;
   body.setAttribute("aria-label", box.name ? `Text in ${box.name}` : "Text in text box");
   body.spellcheck = true;
   host.dataset["editing"] = "true";
-  const session: Session = { ed, id, host, body, original: JSON.stringify(box.paragraphs), lastSel: { start: { p: 0, o: 0 }, end: { p: 0, o: 0 } }, done: false, teardown: () => {} };
+  const session: Session = { ed, id, host, body, lastSel: { start: { p: 0, o: 0 }, end: { p: 0, o: 0 } }, done: false, teardown: () => {} };
   const listeners: Array<[EventTarget, string, EventListener, boolean?]> = [];
   const on = (target: EventTarget, type: string, fn: EventListener, capture = false): void => { target.addEventListener(type, fn, capture); listeners.push([target, type, fn, capture]); };
   for (const type of stopped) on(body, type, (event) => event.stopPropagation());
@@ -226,7 +226,7 @@ export async function closeTextBoxEditor(commit: boolean): Promise<void> {
   const source = shapeOf(ed.model.block(id));
   if (!source || !textBoxOf(source)) return;
   const paragraphs = fromLines(lines);
-  if (JSON.stringify(paragraphs) === session.original) { refreshFromModel(session); return; }
+  if (JSON.stringify(paragraphs) === JSON.stringify(textBoxOf(source)?.paragraphs)) { refreshFromModel(session); return; }
   const next = withParagraphs(source, paragraphs);
   if (textBoxOf(next)?.auto_expand) {
     const need = neededHeightMm(host);
@@ -238,6 +238,7 @@ export async function closeTextBoxEditor(commit: boolean): Promise<void> {
 
 /** Put the saved text back (cancelled or unchanged editing). */
 function refreshFromModel(session: Session): void {
+  session.ed.drawDeferred(session.id);
   const shape = shapeOf(session.ed.model.block(session.id));
   const box = textBoxOf(shape);
   if (!shape || !box || !session.body.isConnected) return;

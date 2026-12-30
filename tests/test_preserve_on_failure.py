@@ -1,19 +1,27 @@
 """What a person wrote survives a failure, a refusal and a clash with another program, and a protected document stays protected in version
-history. All but two of these tests failed before the defect they describe was fixed."""
+history."""
 import sqlite3
 import threading
 import time
 import types
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
 from applications.slai_writer.assist import Assist
-from applications.slai_writer.session import DocumentSession, load_bytes, sldc
+from applications.slai_writer.session import UNSEALED_NOTE, DocumentSession, load_bytes, open_file, sldc
+from applications.slai_writer.store import WriterStore
 from applications.tools.errors import AppError, BadRequest, Forbidden
 from .helpers import Workbench
 
 PASSWORD = "correct horse battery"
+
+
+def zipped(path):
+    """The members of an SLDC file, unpacked: what someone without the password can read in it."""
+    with zipfile.ZipFile(path) as archive:
+        return [archive.read(name) for name in archive.namelist()]
 
 
 class Preserve(Workbench):
@@ -83,6 +91,115 @@ class Preserve(Workbench):
             with mock.patch.object(session, "to_bytes", side_effect=BadRequest("cannot be written")), self.assertRaises(BadRequest):
                 act()
             self.assertEqual((self.text_of(session), session.dirty, bool(session.undo_stack)), ("my words", True, True))
+
+    # ---- versions stored without the password by an older Writer
+    def old_history(self):
+        """A protected document whose history was written the way Writer did before 24 December 2026: the other side of a merge is plain.
+
+        Returns the session (opened from the file with its password), and every plain version as {id: bytes of its package}."""
+        session = self.clash(PASSWORD)
+        self.assertTrue(session.resolve_external("merge", accept_conflicts=True)["applied"])
+        session.save()
+        plain = {}
+        for note in ("first", "second"):
+            package = load_bytes(session.path.read_bytes(), PASSWORD)
+            package.document["blocks"][-1]["text"] = f"PLAIN {note}"
+            data = sldc().dumps_package(package)
+            row = self.store.add_snapshot(session.doc_id, data, kind="merge", label=f"Other version: {note}", revision_id=sldc().revision_id(package),
+                                          revision_no=1, words=0, signed=False, encrypted=False)
+            plain[row["id"]] = data
+        return open_file(self.store, session.path, profile="guest", password=PASSWORD), plain
+
+    def assert_nothing_lost(self, session, plain):
+        """Every version still opens, with exactly the package it held."""
+        for sid, data in plain.items():
+            package = load_bytes(self.store.snapshot_bytes(sid), PASSWORD)
+            self.assertEqual(sldc().dumps_package(package), data)
+
+    def plain_files(self):
+        return [p for p in self.store.snapshot_dir.rglob("*.sldc") if b"PLAIN " in b"".join(zipped(p))]
+
+    def test_old_plain_versions_of_a_protected_document_are_sealed_when_the_person_asks(self):
+        session, plain = self.old_history()
+        count = len(self.store.snapshots(session.doc_id))
+        self.assertIn(UNSEALED_NOTE, session.notices)
+        [found] = self.store.unsealed_histories("guest", lambda path: False)
+        self.assertEqual((found["title"], found["plain"], found["versions"]), (session.title, 2, count))
+        self.assertEqual(len(self.plain_files()), 2)
+        with self.subTest("a wrong or missing password changes nothing"):
+            for wrong in (None, "", "not the password"):
+                with self.assertRaises(Forbidden):
+                    session.seal_history(wrong)
+            self.assertEqual(len(self.store.unsealed_snapshots(session.doc_id)), 2)
+        with self.subTest("nothing about a version's text is logged"), self.assertLogs("slai.writer.session", "WARNING") as logs, \
+                mock.patch.object(self.store, "seal_snapshot", side_effect=OSError("PLAIN first")):
+            self.assertEqual(session.seal_history(PASSWORD), {"sealed": 0, "failed": 2, "plainFilesLeft": 0})
+        self.assertNotIn("PLAIN", "".join(logs.output))
+        self.assertIn(UNSEALED_NOTE, session.notices)
+        self.assertEqual(session.seal_history(PASSWORD), {"sealed": 2, "failed": 0, "plainFilesLeft": 0})
+        self.assertEqual((self.plain_files(), self.store.unsealed_histories("guest", lambda path: True)), ([], []))
+        self.assertEqual(len(self.store.snapshots(session.doc_id)), count)
+        self.assertNotIn(UNSEALED_NOTE, session.notices)
+        for sid in plain:
+            with self.assertRaises(Forbidden):
+                load_bytes(self.store.snapshot_bytes(sid), None)
+        self.assert_nothing_lost(session, plain)
+        self.assertEqual(session.seal_history(PASSWORD)["sealed"], 0, "a second time there is nothing left to do")
+        with self.assertRaises(BadRequest):
+            self.new_session(name="open").seal_history(PASSWORD)
+
+    def test_sealing_that_is_interrupted_loses_no_version_and_can_be_finished(self):
+        def crash(*_args, **_kwargs):
+            raise KeyboardInterrupt
+
+        session, plain = self.old_history()
+        with self.subTest("after the sealed file was written, before the row names it"):
+            with mock.patch.object(self.store.db, "execute", side_effect=crash), self.assertRaises(KeyboardInterrupt):
+                session.seal_history(PASSWORD)
+            self.assertEqual(len(self.store.unsealed_snapshots(session.doc_id)), 2)
+            self.assert_nothing_lost(session, plain)
+        with self.subTest("before the plain file is removed"):
+            with mock.patch.object(Path, "unlink", side_effect=crash), self.assertRaises(KeyboardInterrupt):
+                session.seal_history(PASSWORD)
+            self.assertEqual(len(self.plain_files()), 2)
+            self.assertEqual(self.store.unsealed_snapshots(session.doc_id), [])
+            self.assert_nothing_lost(session, plain)
+        with self.subTest("another program holds the plain file"), mock.patch.object(Path, "unlink", side_effect=PermissionError):
+            self.assertEqual(session.seal_history(PASSWORD)["plainFilesLeft"], 2)
+        self.assertEqual(session.seal_history(PASSWORD), {"sealed": 0, "failed": 0, "plainFilesLeft": 0})
+        self.assertEqual(self.plain_files(), [])
+        self.assert_nothing_lost(session, plain)
+
+    def test_a_database_backup_from_before_sealing_still_finds_every_version(self):
+        session, plain = self.old_history()
+        backup = self.store.backup("before")
+        session.seal_history(PASSWORD)
+        self.store.close()
+        (self.root / "data" / "writer.sqlite3").write_bytes(backup.read_bytes())
+        self.store = WriterStore(self.root / "data")
+        self.addCleanup(self.store.db.close)
+        self.assertEqual(len(self.store.unsealed_snapshots(session.doc_id)), 2, "the restored rows are the old ones")
+        self.assert_nothing_lost(session, plain)
+        self.assertEqual(self.store.unsealed_snapshots(session.doc_id), [])
+
+    def test_no_action_on_a_protected_document_writes_a_version_without_the_password(self):
+        session = self.clash(PASSWORD)
+        session.resolve_external("overwrite")
+        session.create_version("named")
+        session.last_snapshot_at = 0.0
+        self.replace(session, "saved again")
+        session.save()
+        self.replace(session, "before restoring")
+        session.restore_snapshot(self.store.snapshots(session.doc_id)[-1]["id"])
+        self.replace(session, "never saved")
+        session.resolve_external("reload")
+        session.apply_signature(sldc().Ed25519Signer.generate(), purpose="approval", statement=None)
+        self.replace(session, "after signing")
+        self.assertGreaterEqual({r["kind"] for r in self.store.snapshots(session.doc_id)}, {"auto", "manual", "merge", "signed"})
+        self.assertEqual(self.store.unsealed_snapshots(session.doc_id), [])
+        for file in self.store.snapshot_dir.rglob("*.sldc"):
+            with self.assertRaises(Forbidden):
+                load_bytes(file.read_bytes(), None)
 
     # ---- saving
     def test_a_written_file_is_reported_as_saved_when_only_the_library_entry_fails(self):

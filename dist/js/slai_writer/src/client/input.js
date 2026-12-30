@@ -347,6 +347,8 @@ export function installInput(ed) {
         const mod = e.ctrlKey || e.metaKey;
         const k = e.key.toLowerCase();
         const run = (fn) => { e.preventDefault(); void fn(); };
+        /** For a change that draws the paragraph again: what is typed next waits for it, or characters would be lost or end up elsewhere. */
+        const structural = (fn) => run(() => { serial(fn); });
         if (!mod && !e.altKey && (e.key === "PageDown" || e.key === "PageUp")) {
             // PageDown / PageUp move the caret one screen and keep it where it was on the screen, as in a word processor (the browser would only scroll)
             const selection = window.getSelection();
@@ -438,34 +440,38 @@ export function installInput(ed) {
             if (k === "/")
                 return run(() => { ed.events.emit({ type: "slash", block: ed.readSelection()?.start.block ?? "", x: 120, y: 160 }); });
             if (k === "e" && e.shiftKey)
-                return run(() => A.setBlockAttribute(ed, { align: "center" }, "alignment"));
+                return structural(() => A.setBlockAttribute(ed, { align: "center" }, "alignment"));
             if (k === "l" && e.shiftKey)
-                return run(() => A.setBlockAttribute(ed, { align: "left" }, "alignment"));
+                return structural(() => A.setBlockAttribute(ed, { align: "left" }, "alignment"));
             if (k === "r" && e.shiftKey)
-                return run(() => A.setBlockAttribute(ed, { align: "right" }, "alignment"));
+                return structural(() => A.setBlockAttribute(ed, { align: "right" }, "alignment"));
             if (k === "j" && e.shiftKey)
-                return run(() => A.setBlockAttribute(ed, { align: "justify" }, "alignment"));
+                return structural(() => A.setBlockAttribute(ed, { align: "justify" }, "alignment"));
             if (e.code === "Digit7" && e.shiftKey)
-                return run(() => A.setBlockType(ed, "list_item", { ordered: true, depth: 0 }));
+                return structural(() => A.setBlockType(ed, "list_item", { ordered: true, depth: 0 }));
             if (e.code === "Digit8" && e.shiftKey)
-                return run(() => A.setBlockType(ed, "list_item", { ordered: false, depth: 0 }));
+                return structural(() => A.setBlockType(ed, "list_item", { ordered: false, depth: 0 }));
             if (e.key === "Enter")
-                return run(() => A.newPage(ed));
+                return structural(() => A.newPage(ed));
         }
         if (mod && e.altKey && /^[0-6]$/.test(e.key)) {
-            return run(() => (e.key === "0" ? A.setBlockType(ed, "paragraph") : A.setBlockType(ed, "heading", { level: Number(e.key) })));
+            return structural(() => (e.key === "0" ? A.setBlockType(ed, "paragraph") : A.setBlockType(ed, "heading", { level: Number(e.key) })));
         }
         if (e.altKey && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown"))
-            return run(() => A.moveBlocks(ed, e.key === "ArrowUp" ? -1 : 1));
+            return structural(() => A.moveBlocks(ed, e.key === "ArrowUp" ? -1 : 1));
         if (e.key === "Tab" && !mod && !e.altKey) {
             const sel = ed.readSelection();
+            const indent = async () => { const at = ed.readSelection(); if (at && ed.model.block(at.start.block)?.type === "list_item")
+                await A.indent(ed, e.shiftKey ? -1 : 1); };
+            if (busy && sel?.start.field === "text")
+                return structural(indent); // the paragraph may be becoming a list item right now
             if (sel?.start.field === "cell") {
                 if (A.focusNextCell(ed, sel.start, e.shiftKey))
                     e.preventDefault();
                 return;
             }
             if (sel && ed.model.block(sel.start.block)?.type === "list_item")
-                return run(() => { void A.indent(ed, e.shiftKey ? -1 : 1); });
+                return structural(indent);
             return; // anywhere else Tab leaves the page (no keyboard trap)
         }
         if (ed.selectedBlock) {
