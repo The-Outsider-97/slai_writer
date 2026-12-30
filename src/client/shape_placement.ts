@@ -31,6 +31,11 @@ export function beginShapePlacement(ctx:DocCtx,kind:ShapeKind,options:PlacementO
     host.removeEventListener("pointercancel",onCancel,true);
     document.removeEventListener("keydown",onKey,true);
   };
+  /** The surface the drag started on. The pages may be laid out again meanwhile, so it is found by its position, not kept as an element. */
+  const surface=(from:{body:HTMLElement;sheetIndex:number}):{sheet:HTMLElement|null;body:HTMLElement}=>{
+    const sheet=ctx.ed.page.sheets[from.sheetIndex]?.el??null;
+    return {sheet,body:(band?sheet:sheet?.querySelector<HTMLElement>(".body"))??from.body};
+  };
   const mmAt=(body:HTMLElement,event:PointerEvent):{x:number;y:number}=>{
     const r=body.getBoundingClientRect();
     return {x:(event.clientX-r.left)/ctx.ed.page.zoom/MM_PX,
@@ -59,10 +64,12 @@ export function beginShapePlacement(ctx:DocCtx,kind:ShapeKind,options:PlacementO
   const onMove=(event:PointerEvent):void=>{
     if(!current||event.pointerId!==current.pointerId)return;
     event.preventDefault();event.stopImmediatePropagation();
-    const {x,y}=mmAt(band?ctx.ed.page.sheets[current.sheetIndex]?.el??current.body:current.body,event);
+    const {body}=surface(current);
+    const {x,y}=mmAt(body,event);
     current.nowX=x;current.nowY=y;
     const dx=x-current.startX,dy=y-current.startY;
     if(ghost){
+      if(ghost.parentElement!==body)body.appendChild(ghost);
       ghost.style.left=`${Math.min(x,current.startX)}mm`;
       ghost.style.top=`${Math.min(y,current.startY)}mm`;
       ghost.style.width=`${Math.max(2,Math.abs(dx))}mm`;
@@ -95,7 +102,7 @@ export function beginShapePlacement(ctx:DocCtx,kind:ShapeKind,options:PlacementO
         .catch(error=>toast(errorText(error),{kind:"error"}));
       return;
     }
-    const anchor=state.sheet.querySelector<HTMLElement>(".blk[data-id]:not([data-floating])");
+    const anchor=(surface(state).sheet??state.sheet).querySelector<HTMLElement>(".blk[data-id]:not([data-floating])");
     const fallback=ctx.ed.model.order[ctx.ed.model.order.length-1]??null;
     const target=anchor?.dataset["id"]??fallback;
     shape.layout={mode:"floating",anchor:target?"block":"page",

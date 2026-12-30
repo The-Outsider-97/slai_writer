@@ -89,6 +89,9 @@ try {
 
   await scenario("the gallery offers the predefined styles and drawing: a drag sets the size, Escape cancels", async () => {
     await fresh();
+    await page.route("**/api/prefs", async (route) => { const reply = await route.fetch(); await delay(4000); await route.fulfill({ response: reply }); }, { times: 1 });
+    await page.locator(".etop .searchbtn").click();                            // switch the rulers: the pages are laid out again when the answer comes, which is during the drag below
+    await page.getByLabel(/Search the document/).fill("/rulers"); await page.keyboard.press("Enter");
     await tab("Insert").click();
     await page.getByRole("button", { name: "Text Box", exact: true }).click();
     const names = await page.locator(".tb-gallery-name").allInnerTexts();
@@ -96,7 +99,11 @@ try {
     await page.getByLabel("Draw the box on the page (drag to size it)").check();
     await page.locator(".tb-gallery-item[data-preset='callout']").click();
     const body = await rect(".sheet .body");
-    await drag({ x: body.x + 40, y: body.y + 60 }, { x: body.x + 340, y: body.y + 200 });
+    await page.evaluate(() => { window.__body = document.querySelector(".sheet .body"); });
+    const from = { x: body.x + 40, y: body.y + 60 };
+    await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(from.x + 100, from.y + 40, { steps: 4 });
+    await until(() => page.evaluate(() => !window.__body.isConnected), "the pages are laid out again, with new elements, in the middle of the drag");
+    await page.mouse.move(from.x + 300, from.y + 140, { steps: 4 }); await page.mouse.up();
     await until(async () => (await boxes()).length === 1, "drawn box inserted");
     const s = await shapeOf();
     let shown = 0;

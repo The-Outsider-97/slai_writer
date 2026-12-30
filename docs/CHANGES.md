@@ -4,6 +4,7 @@
 
 * **Text boxes and shapes:** every change sends the whole shape. A resize, pin, colour or other change made while typed text was still on its way to the server put the older text back. A
   change is now moved onto the newest shape just before it is sent (`shape.ts`, `Editor.op`). A box is not drawn again while someone types in it, which used to end the typing.
+* **Drawing a shape or text box:** when the pages were laid out again during the drag, the box was measured from the edge of the window and came out far too large (`shape_placement.ts`).
 * **Typing right after a paragraph shortcut** (new page, heading, list, alignment, indent, move) could lose characters or put them in another paragraph. These shortcuts now hold the keys
   that follow, as Enter already did (`input.ts`).
 * **Protected documents:** versions stored without the password can be found and sealed (`OPERATIONS.md`, section 7; `session.seal_history`, `store.seal_snapshot`).

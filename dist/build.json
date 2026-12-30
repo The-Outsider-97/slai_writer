@@ -1,6 +1,6 @@
 {
  "format": 1,
- "built": "2026-12-30T12:25:50+00:00",
+ "built": "2026-12-30T13:04:34+00:00",
  "files": {
   "slai_writer/src/client/actions.ts": "9c0594722eec9705f2bb7b29a0ce38d0c38530dc61735a364c9cc3bb35c8fab1",
   "slai_writer/src/client/app.ts": "854af452a41046a3af26f5e202ca19b4bc29439a7503e69b43eb196976687df9",
@@ -71,7 +71,7 @@
   "slai_writer/src/client/shape.ts": "a5f025cc53071a8ac00b0d14a511be5427a39b7f31c81fbab99aa8fce76ea7f5",
   "slai_writer/src/client/shape_contour.ts": "9f3da509ad1ca55e5da27f1c4393a5a3b16c396b2c588bc14debbee4daf34dba",
   "slai_writer/src/client/shape_format.ts": "4534d3ac15a00002d932f9988c90ff2b1eb19e72c89ef071907d0b4b6869dd4b",
-  "slai_writer/src/client/shape_placement.ts": "b8fe7cd296e8ac6353fce657bf500fa7bd205b3faf1f3dd7b20c6dd317e646bb",
+  "slai_writer/src/client/shape_placement.ts": "bfd81019f96a0cb8c7d7c90ed1f0bf9a88253f2af3430b5ed49ca4d2960eaf38",
   "slai_writer/src/client/shape_ribbon.ts": "d1f58340ec84794a28401a6679273f0ebe830848faf79a81ecf24e44c69ef96e",
   "slai_writer/src/client/shape_text_edit.ts": "4b146150c089e3ba47ebe285c9267a2a9f6c17757891739e607abc1c8cdb89a9",
   "slai_writer/src/client/shape_ui.ts": "28bdfcbb3eea08afa64183a8d54018853866eee93503fca4cf462872b229a004",
