@@ -216,7 +216,7 @@ await scenario("save, close the screen, reopen from Home: the text is still ther
 await scenario("the file written is a real SLDC package and a second server session can read it back", async () => {
   await guest(); await newDoc("Roundtrip");
   await page.keyboard.type("Round trip."); await page.keyboard.press("Control+s");
-  await until(async () => fs.existsSync(path.join(library, "Roundtrip.sldc")), "the file");
+  await until(async () => { const s = await state(); return s.blocks.some((b) => b.text === "Round trip.") && !s.dirty; }, "saved");      // the file itself exists from the start
   const head = fs.readFileSync(path.join(library, "Roundtrip.sldc")).subarray(0, 4);
   eq([...head], [0x50, 0x4b, 0x03, 0x04], "SLDC is a zip container");
   const reopened = await api("POST", "/docs/open", { path: path.join(library, "Roundtrip.sldc") });
